@@ -27,8 +27,12 @@ Depois abra <http://localhost:3000> no navegador.
 - **Computador**: setas do teclado (ou A/D), ou segurar o mouse do lado
   para onde quer virar.
 - **🐢 devagar**: botão opcional que deixa o carrinho mais lento na curva.
-- Sair da pista para a grama só desacelera; as bordas são macias e o
-  carrinho nunca fica travado.
+  Dá para segurar virar e devagar ao mesmo tempo, com dois dedos.
+- **⏸ pausa**: para e continua quando quiser; trocar de aplicativo pausa
+  sozinho.
+- Sair da pista para a grama só desacelera, com uma setinha verde apontando
+  de volta; as bordas são macias e o carrinho nunca fica travado — nem
+  sem apertar nada, nem segurando um lado só a corrida inteira.
 
 ## Testes
 
@@ -55,9 +59,12 @@ nem contato com estranhos, não tem publicidade nem compras. Detalhes em
 
 ## Estado
 
-Etapa 1 pronta: estrutura do projeto e corrida de um jogador jogável
-localmente. As próximas etapas do plano trazem as salas privadas da família
-com código e QR Code e o multiplayer.
+Etapas 1 e 2 prontas: estrutura do projeto e pilotagem de um jogador
+completa — pista fechada, carrinho andando sozinho, botões enormes,
+teclado e mouse, devagar, grama que desacelera, bordas macias, portões em
+ordem, estrelas, 2 voltas ou 2 minutos e tela de fim, com testes provando
+que o carrinho nunca fica travado. A próxima etapa do plano traz as salas
+privadas da família com código e QR Code e o multiplayer.
 
 ## Licença
 

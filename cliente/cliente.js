@@ -1,7 +1,8 @@
 import {
   MUNDO, LARGURA_PISTA, LINHA_CENTRAL, PORTÕES, TEMPO_MAXIMO,
-  VOLTAS_PARA_VENCER, criarCorrida, passo,
+  VOLTAS_PARA_VENCER, criarCorrida, passo, pontoMaisProximo,
 } from '/compartilhado/jogo.js';
+import { criarEntrada } from '/compartilhado/entrada.js';
 
 const tela = document.getElementById('tela');
 const ctx = tela.getContext('2d');
@@ -10,11 +11,14 @@ const barra = document.getElementById('relogio-barra');
 const aviso = document.getElementById('aviso');
 const avisoTexto = document.getElementById('aviso-texto');
 const botaoComecar = document.getElementById('botao-comecar');
+const botaoPausa = document.getElementById('botao-pausa');
 
-const entrada = { esquerda: false, direita: false, devagar: false };
+const entrada = criarEntrada();
 let estado = criarCorrida({ semente: Date.now() % 100000 });
 let correndo = false;
+let pausado = false;
 let ultimoQuadro = null;
+let placarMostrado = '';
 
 function desenharPista() {
   ctx.fillStyle = '#7ec850'; // grama
@@ -46,6 +50,20 @@ function desenharPista() {
   ctx.setLineDash([]);
 }
 
+function desenharSeta(x, y, angulo, cor, tamanho) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angulo);
+  ctx.fillStyle = cor;
+  ctx.beginPath();
+  ctx.moveTo(tamanho, 0);
+  ctx.lineTo(-tamanho * 0.55, -tamanho * 0.72);
+  ctx.lineTo(-tamanho * 0.55, tamanho * 0.72);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
 function desenharPortoes() {
   const desenhos = ['🏁', '❤️', '🌙', '🎈'];
   PORTÕES.forEach((portao, i) => {
@@ -66,15 +84,25 @@ function desenharPortoes() {
     const alvo = PORTÕES[estado.proximoPortao];
     const carro = estado.carrinho;
     const angulo = Math.atan2(alvo.y - carro.y, alvo.x - carro.x);
-    ctx.save();
-    ctx.translate(carro.x + Math.cos(angulo) * 64, carro.y + Math.sin(angulo) * 64);
-    ctx.rotate(angulo);
-    ctx.fillStyle = '#ffb703';
-    ctx.beginPath();
-    ctx.moveTo(18, 0); ctx.lineTo(-10, -13); ctx.lineTo(-10, 13); ctx.closePath();
-    ctx.fill();
-    ctx.restore();
+    desenharSeta(
+      carro.x + Math.cos(angulo) * 64,
+      carro.y + Math.sin(angulo) * 64,
+      angulo, '#ffb703', 18,
+    );
   }
+}
+
+// Na grama, uma setinha verde aponta de volta para o meio da pista.
+function desenharVoltaParaPista() {
+  if (!correndo || estado.terminou || !estado.carrinho.naGrama) return;
+  const carro = estado.carrinho;
+  const meio = pontoMaisProximo(carro.x, carro.y);
+  const angulo = Math.atan2(meio.y - carro.y, meio.x - carro.x);
+  desenharSeta(
+    carro.x + Math.cos(angulo) * 52,
+    carro.y + Math.sin(angulo) * 52,
+    angulo, '#2a9d3a', 15,
+  );
 }
 
 function desenharEstrelas() {
@@ -93,11 +121,11 @@ function desenharCarrinho() {
   for (const [rx, ry] of [[16, -20], [16, 14], [-22, -20], [-22, 14]]) ctx.fillRect(rx, ry, 14, 7);
   ctx.fillStyle = '#e63946'; // corpo
   ctx.beginPath();
-  ctx.roundRect(-30, -19, 62, 38, 14);
+  if (ctx.roundRect) ctx.roundRect(-30, -19, 62, 38, 14); else ctx.rect(-30, -19, 62, 38);
   ctx.fill();
   ctx.fillStyle = '#ffd166'; // cabine
   ctx.beginPath();
-  ctx.roundRect(-12, -14, 26, 28, 9);
+  if (ctx.roundRect) ctx.roundRect(-12, -14, 26, 28, 9); else ctx.rect(-12, -14, 26, 28);
   ctx.fill();
   ctx.fillStyle = '#fff'; // faróis
   ctx.beginPath(); ctx.arc(29, -10, 4, 0, Math.PI * 2); ctx.fill();
@@ -108,23 +136,32 @@ function desenharCarrinho() {
 function desenhar() {
   desenharPista();
   desenharPortoes();
+  desenharVoltaParaPista();
   desenharEstrelas();
   desenharCarrinho();
   const volta = Math.min(estado.volta, VOLTAS_PARA_VENCER);
-  placar.textContent = `Volta ${volta} de ${VOLTAS_PARA_VENCER} · ⭐ ${estado.estrelasColetadas}`;
+  const textoPlacar = `Volta ${volta} de ${VOLTAS_PARA_VENCER} · ⭐ ${estado.estrelasColetadas}`;
+  // Só mexe no texto quando muda: o leitor de tela não fica repetindo o placar.
+  if (textoPlacar !== placarMostrado) {
+    placarMostrado = textoPlacar;
+    placar.textContent = textoPlacar;
+  }
   barra.style.width = `${Math.max(0, 100 - (estado.tempo / TEMPO_MAXIMO) * 100)}%`;
 }
 
 function quadro(agora) {
-  if (correndo) {
+  if (correndo && !pausado) {
     const dt = ultimoQuadro === null ? 1 / 60 : (agora - ultimoQuadro) / 1000;
-    passo(estado, entrada, dt);
+    passo(estado, entrada.estado(), dt);
     if (estado.terminou) {
       correndo = false;
       avisoTexto.innerHTML = estado.motivoFim === 'voltas'
         ? `🎉 Você completou a corrida!<br>⭐ ${estado.estrelasColetadas} estrelas`
-        : `🎉 Fim da corrida!<br>⭐ ${estado.estrelasColetadas} estrelas`;
+        : `🎉 Fim da corrida!<br>${estado.voltasCompletas} volta(s) · ⭐ ${estado.estrelasColetadas} estrelas`;
       botaoComecar.textContent = '↻ Correr de novo';
+      botaoPausa.disabled = true;
+      entrada.soltarTudo();
+      pintarBotoes();
       aviso.classList.remove('escondido');
     }
   }
@@ -136,26 +173,61 @@ function quadro(agora) {
 botaoComecar.addEventListener('click', () => {
   estado = criarCorrida({ semente: Date.now() % 100000 });
   correndo = true;
+  pausado = false;
+  botaoPausa.disabled = false;
+  botaoPausa.textContent = '⏸';
+  botaoPausa.setAttribute('aria-label', 'Pausar');
+  entrada.soltarTudo();
+  pintarBotoes();
   ultimoQuadro = null;
   aviso.classList.add('escondido');
+  botaoComecar.blur(); // depois, espaço é o "devagar", não um novo clique
 });
 
-// Botões grandes: apertar e segurar, com dedo ou mouse.
-function ligarBotao(id, campo) {
-  const botao = document.getElementById(id);
-  const ligar = (e) => { e.preventDefault(); entrada[campo] = true; botao.classList.add('apertado'); };
-  const desligar = () => { entrada[campo] = false; botao.classList.remove('apertado'); };
-  botao.addEventListener('pointerdown', ligar);
-  botao.addEventListener('pointerup', desligar);
-  botao.addEventListener('pointerleave', desligar);
-  botao.addEventListener('pointercancel', desligar);
+function pausar(alternar) {
+  if (!correndo) return;
+  pausado = alternar ? !pausado : true;
+  entrada.soltarTudo();
+  pintarBotoes();
+  ultimoQuadro = null;
+  botaoPausa.textContent = pausado ? '▶' : '⏸';
+  botaoPausa.setAttribute('aria-label', pausado ? 'Continuar' : 'Pausar');
+}
+botaoPausa.addEventListener('click', () => { pausar(true); botaoPausa.blur(); });
+
+// Botões grandes: apertar e segurar, com dedo ou mouse. Cada dedo é uma
+// origem própria, então virar e "devagar" ao mesmo tempo funciona, e
+// soltar um dedo não solta o outro.
+const botoes = {
+  esquerda: document.getElementById('botao-esquerda'),
+  direita: document.getElementById('botao-direita'),
+  devagar: document.getElementById('botao-devagar'),
+};
+function pintarBotoes() {
+  for (const [campo, botao] of Object.entries(botoes)) {
+    botao.classList.toggle('apertado', entrada.apertado(campo));
+  }
+}
+function ligarBotao(campo) {
+  const botao = botoes[campo];
+  botao.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    try { botao.setPointerCapture(e.pointerId); } catch { /* navegador antigo */ }
+    entrada.pressionar(`botao-${e.pointerId}`, campo);
+    pintarBotoes();
+  });
+  const soltar = (e) => { entrada.soltar(`botao-${e.pointerId}`); pintarBotoes(); };
+  botao.addEventListener('pointerup', soltar);
+  botao.addEventListener('pointercancel', soltar);
   botao.addEventListener('contextmenu', (e) => e.preventDefault());
 }
-ligarBotao('botao-esquerda', 'esquerda');
-ligarBotao('botao-direita', 'direita');
-ligarBotao('botao-devagar', 'devagar');
+ligarBotao('esquerda');
+ligarBotao('direita');
+ligarBotao('devagar');
 
 // Teclado: setas ou A/D viram; seta para baixo ou espaço é o devagar.
+// preventDefault também no soltar: espaço não pode "clicar" de novo no
+// botão Começar e reiniciar a corrida no meio.
 const teclas = {
   ArrowLeft: 'esquerda', a: 'esquerda', A: 'esquerda',
   ArrowRight: 'direita', d: 'direita', D: 'direita',
@@ -163,20 +235,31 @@ const teclas = {
 };
 addEventListener('keydown', (e) => {
   const campo = teclas[e.key];
-  if (campo) { entrada[campo] = true; e.preventDefault(); }
+  if (campo) { entrada.pressionar(`tecla-${e.key}`, campo); pintarBotoes(); e.preventDefault(); }
 });
 addEventListener('keyup', (e) => {
   const campo = teclas[e.key];
-  if (campo) entrada[campo] = false;
+  if (campo) { entrada.soltar(`tecla-${e.key}`); pintarBotoes(); e.preventDefault(); }
 });
 
-// Mouse na pista: segurar do lado esquerdo/direito vira para aquele lado.
+// Mouse ou dedo na pista: segurar do lado esquerdo/direito vira para lá.
 tela.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
   const caixa = tela.getBoundingClientRect();
   const lado = (e.clientX - caixa.left) / caixa.width < 0.5 ? 'esquerda' : 'direita';
-  entrada[lado] = true;
-  const soltar = () => { entrada[lado] = false; removeEventListener('pointerup', soltar); };
-  addEventListener('pointerup', soltar);
+  entrada.pressionar(`pista-${e.pointerId}`, lado);
+  pintarBotoes();
+});
+for (const evento of ['pointerup', 'pointercancel']) {
+  addEventListener(evento, (e) => { entrada.soltar(`pista-${e.pointerId}`); pintarBotoes(); });
+}
+tela.addEventListener('contextmenu', (e) => e.preventDefault());
+
+// Trocar de aba ou de aplicativo pausa e solta tudo: nada fica "apertado"
+// sozinho quando a criança volta.
+addEventListener('blur', () => { entrada.soltarTudo(); pintarBotoes(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) pausar(false);
 });
 
 desenhar();

@@ -119,3 +119,92 @@ test('largada fica na pista e portões estão sobre a linha central', () => {
   assert.equal(naPista(estado.carrinho.x, estado.carrinho.y), true);
   for (const portao of PORTÕES) assert.equal(naPista(portao.x, portao.y), true);
 });
+
+// --- Critério da etapa 2: completar sozinha, sem nunca ficar travada ---
+
+function distanciaPercorrida(estado, decidir, segundos = TEMPO_MAXIMO + 5) {
+  let distancia = 0;
+  let { x, y } = estado.carrinho;
+  for (let i = 0; i < 60 * segundos && !estado.terminou; i++) {
+    passo(estado, decidir(estado, i), DT);
+    distancia += Math.hypot(estado.carrinho.x - x, estado.carrinho.y - y);
+    ({ x, y } = estado.carrinho);
+    assert.ok(Number.isFinite(x) && Number.isFinite(y), 'posição sempre válida');
+    assert.ok(x >= 0 && x <= 960 && y >= 0 && y <= 640, `dentro da tela: ${x},${y}`);
+  }
+  return distancia;
+}
+
+test('sem apertar nada, o carrinho nunca trava na borda', () => {
+  // Regressão: apontando para fora na borda leste, ele ficava parado
+  // para sempre (e fora da tela). Agora desliza e continua andando.
+  const estado = criarCorrida();
+  const distancia = distanciaPercorrida(estado, () => ({}));
+  assert.equal(estado.terminou, true);
+  assert.equal(estado.motivoFim, 'tempo');
+  assert.ok(distancia > 6000, `andou ${distancia.toFixed(0)}px em 2 minutos`);
+});
+
+test('segurando só um lado a corrida inteira, também nunca trava', () => {
+  for (const entrada of [{ esquerda: true }, { direita: true }, { direita: true, devagar: true }]) {
+    const estado = criarCorrida();
+    const distancia = distanciaPercorrida(estado, () => entrada);
+    assert.equal(estado.terminou, true);
+    assert.ok(distancia > 6000, `andou ${distancia.toFixed(0)}px`);
+  }
+});
+
+test('apertando botões ao acaso, a corrida sempre termina sem travar', async () => {
+  const { criarAleatorio } = await import('../compartilhado/jogo.js');
+  for (const semente of [1, 2, 3, 4, 5]) {
+    const aleatorio = criarAleatorio(semente);
+    const estado = criarCorrida({ semente });
+    const distancia = distanciaPercorrida(estado, () => ({
+      esquerda: aleatorio() < 0.3,
+      direita: aleatorio() < 0.3,
+      devagar: aleatorio() < 0.2,
+    }));
+    assert.equal(estado.terminou, true, `semente ${semente}`);
+    assert.ok(distancia > 6000, `semente ${semente} andou ${distancia.toFixed(0)}px`);
+  }
+});
+
+test('pilotagem imperfeita de criança completa as 2 voltas', async () => {
+  // Decide só 4 vezes por segundo, mira perto e erra o lado 20% das vezes:
+  // mesmo assim completa a corrida bem antes dos 2 minutos.
+  const { criarAleatorio } = await import('../compartilhado/jogo.js');
+  for (const semente of [1, 2, 3]) {
+    const aleatorio = criarAleatorio(semente * 10);
+    let atual = {};
+    const estado = criarCorrida({ semente });
+    distanciaPercorrida(estado, (e, i) => {
+      if (i % 15 === 0) {
+        const perto = pontoMaisProximo(e.carrinho.x, e.carrinho.y);
+        const alvo = LINHA_CENTRAL[(perto.indice + 14) % LINHA_CENTRAL.length];
+        let diferenca = Math.atan2(alvo.y - e.carrinho.y, alvo.x - e.carrinho.x) - e.carrinho.angulo;
+        while (diferenca > Math.PI) diferenca -= Math.PI * 2;
+        while (diferenca < -Math.PI) diferenca += Math.PI * 2;
+        atual = { esquerda: diferenca < -0.08, direita: diferenca > 0.08 };
+        if (aleatorio() < 0.2) atual = { esquerda: true };
+      }
+      return atual;
+    });
+    assert.equal(estado.motivoFim, 'voltas', `semente ${semente}`);
+    assert.equal(estado.voltasCompletas, 2);
+    assert.ok(estado.tempo < 60, `terminou em ${estado.tempo.toFixed(1)}s`);
+  }
+});
+
+test('esquerda e direita ao mesmo tempo: vai reto', () => {
+  const estado = criarCorrida();
+  for (let i = 0; i < 60; i++) passo(estado, { esquerda: true, direita: true }, DT);
+  assert.ok(Math.abs(estado.carrinho.angulo) < 0.01);
+});
+
+test('dt estranho não quebra a corrida', () => {
+  const estado = criarCorrida();
+  for (const dt of [NaN, Infinity, -1, 10, undefined]) passo(estado, {}, dt);
+  assert.ok(Number.isFinite(estado.tempo));
+  assert.ok(Number.isFinite(estado.carrinho.x));
+  assert.equal(estado.terminou, false);
+});

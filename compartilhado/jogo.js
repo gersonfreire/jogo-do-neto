@@ -14,7 +14,9 @@ export const TEMPO_MAXIMO = 120; // segundos
 export const MAX_ESTRELAS = 3;
 export const VIDA_ESTRELA = 10; // segundos na pista
 
-const RETA = { x1: 230, x2: 730, y1: 165, y2: 475, raio: 155 };
+// Geometria pensada para pista + grama caberem inteiras na tela:
+// linha central entre x=105 e x=855, mais 104 de pista/grama de cada lado.
+const RETA = { x1: 255, x2: 705, y1: 170, y2: 470, raio: 150 };
 
 // Linha do meio da pista: retângulo arredondado, sentido horário,
 // começando no meio da reta de cima (a largada).
@@ -43,7 +45,13 @@ export function gerarLinhaCentral() {
   trecho({ x: x1 - raio, y: y2 - raio }, { x: x1 - raio, y: y1 + raio }, 24);
   curva(x1, y1 + raio, Math.PI, Math.PI * 1.5, 40); // curva superior esquerda
   trecho({ x: x1, y: y1 }, { x: meioX, y: y1 }, 40); // reta de cima, outra metade
-  return pontos;
+  // Sem pontos repetidos: nas junções curva/reta o mesmo ponto aparecia
+  // várias vezes e confundia o "sentido da pista" na borda macia.
+  return pontos.filter((p, i) => {
+    if (i === 0) return true;
+    const anterior = pontos[i - 1];
+    return Math.hypot(p.x - anterior.x, p.y - anterior.y) > 0.01;
+  });
 }
 
 export const LINHA_CENTRAL = gerarLinhaCentral();
@@ -85,7 +93,7 @@ export function criarCorrida({ semente = 1 } = {}) {
     tempo: 0,
     terminou: false,
     motivoFim: null, // 'voltas' ou 'tempo'
-    carrinho: { x: largada.x, y: largada.y, angulo: 0, naGrama: false },
+    carrinho: { x: largada.x, y: largada.y, angulo: 0, naGrama: false, velocidade: VELOCIDADE },
     volta: 1,
     voltasCompletas: 0,
     proximoPortao: 1,
@@ -119,17 +127,22 @@ function diferencaAngulo(a, b) {
 // Um passo da corrida. entrada: { esquerda, direita, devagar } (booleanos).
 export function passo(estado, entrada = {}, dt = 1 / 60) {
   if (estado.terminou) return estado;
-  const passoSeguro = Math.min(Math.max(dt, 0), 0.05);
+  // dt estranho (aba escondida, relógio pulando) nunca quebra a corrida.
+  const passoSeguro = Number.isFinite(dt) ? Math.min(Math.max(dt, 0), 0.05) : 0;
   estado.tempo += passoSeguro;
   const carro = estado.carrinho;
+  const comandos = entrada || {};
 
-  if (entrada.esquerda) carro.angulo -= GIRO * passoSeguro;
-  if (entrada.direita) carro.angulo += GIRO * passoSeguro;
+  // Esquerda e direita ao mesmo tempo se cancelam: vai reto.
+  const virada = (comandos.direita ? 1 : 0) - (comandos.esquerda ? 1 : 0);
+  carro.angulo += virada * GIRO * passoSeguro;
+  carro.angulo = diferencaAngulo(carro.angulo, 0); // sempre entre -pi e pi
 
   const antes = pontoMaisProximo(carro.x, carro.y);
   carro.naGrama = antes.distancia > LARGURA_PISTA / 2;
   let velocidade = carro.naGrama ? VELOCIDADE_GRAMA : VELOCIDADE;
-  if (entrada.devagar) velocidade = Math.min(velocidade, VELOCIDADE_DEVAGAR);
+  if (comandos.devagar) velocidade = Math.min(velocidade, VELOCIDADE_DEVAGAR);
+  carro.velocidade = velocidade;
 
   carro.x += Math.cos(carro.angulo) * velocidade * passoSeguro;
   carro.y += Math.sin(carro.angulo) * velocidade * passoSeguro;
@@ -142,9 +155,19 @@ export function passo(estado, entrada = {}, dt = 1 / 60) {
     const escala = limite / perto.distancia;
     carro.x = perto.x + (carro.x - perto.x) * escala;
     carro.y = perto.y + (carro.y - perto.y) * escala;
-    const seguinte = LINHA_CENTRAL[(perto.indice + 4) % LINHA_CENTRAL.length];
+    // Sentido da pista: procura um ponto à frente de verdade (nunca o
+    // próprio ponto, que daria direção zero e travaria o carrinho
+    // apontando para fora, como acontecia na borda leste).
+    let seguinte = perto;
+    for (let avanco = 1; avanco <= LINHA_CENTRAL.length; avanco++) {
+      seguinte = LINHA_CENTRAL[(perto.indice + avanco) % LINHA_CENTRAL.length];
+      if (Math.hypot(seguinte.x - perto.x, seguinte.y - perto.y) > 24) break;
+    }
     const sentido = Math.atan2(seguinte.y - perto.y, seguinte.x - perto.x);
-    carro.angulo += diferencaAngulo(sentido, carro.angulo) * 0.35;
+    // Vira o focinho para o sentido da pista, sem depender da taxa de quadros.
+    const forca = 1 - Math.exp(-passoSeguro * 9);
+    carro.angulo += diferencaAngulo(sentido, carro.angulo) * forca;
+    carro.angulo = diferencaAngulo(carro.angulo, 0);
   }
   carro.naGrama = pontoMaisProximo(carro.x, carro.y).distancia > LARGURA_PISTA / 2;
 

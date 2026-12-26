@@ -22,7 +22,7 @@ test('página inicial do jogo responde', async () => {
 });
 
 test('arquivos do cliente e da lógica são entregues', async () => {
-  for (const caminho of ['/cliente/cliente.js', '/cliente/estilo.css', '/compartilhado/jogo.js']) {
+  for (const caminho of ['/cliente/cliente.js', '/cliente/estilo.css', '/compartilhado/jogo.js', '/compartilhado/entrada.js']) {
     const resposta = await fetch(`${base}${caminho}`);
     assert.equal(resposta.status, 200, caminho);
   }
