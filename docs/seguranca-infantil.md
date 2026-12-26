@@ -1,0 +1,46 @@
+# Segurança infantil e privacidade
+
+A regra de ouro do Volta dos Carrinhos: **o jogo não precisa saber quem a
+criança é, então não pergunta.**
+
+## O que não existe no jogo
+
+- **Nenhum dado pessoal**: sem conta, sem nome, sem e-mail, sem foto, sem
+  localização, sem data de nascimento. O jogador é só um carrinho com uma
+  cor, válido enquanto a corrida ou a sala existir.
+- **Sem contato com estranhos**: o multiplayer (etapas seguintes do plano)
+  é fechado por desenho — salas privadas com código, sem lista pública, sem
+  pareamento automático, sem chat, sem voz e sem texto livre. A comunicação
+  é só por reações prontas.
+- **Sem publicidade, sem compras, sem moedas** e sem caixas de recompensa.
+  Carrinhos e pistas novos, se um dia existirem, são iguais para todos e
+  gratuitos.
+- **Sem violência**: sem batida com dano, sem capotagem, sem perseguição,
+  sem susto. Encostar em outro carrinho é um empurrãozinho de bate-bate.
+- **Sem rastreamento**: nada de analytics de terceiros, cookies de
+  publicidade ou perfilamento.
+- **Sem links externos dentro do jogo.**
+
+## LGPD
+
+Como não há tratamento de dado pessoal de criança, o jogo fica fora do
+escopo mais sensível do art. 14 da LGPD. Ainda assim, o desenho segue os
+princípios da lei: finalidade clara (jogar em família), minimização (nada
+além do necessário), transparência (esta página e a
+[página para os responsáveis](para-responsaveis.md), em linguagem simples)
+e descarte (o estado vive só na memória e some ao fechar a sala).
+
+Se alguma funcionalidade futura pedir qualquer dado, ela só entra com
+consentimento específico de um responsável e revisão deste documento.
+
+## Proteções técnicas
+
+- O cliente só pode dizer "esquerda", "direita" e "devagar" — nunca posição
+  nem velocidade. Nas etapas do multiplayer, o servidor é a autoridade do
+  movimento, dos portões e do placar.
+- Código de sala com tentativas limitadas, para impedir adivinhação.
+- Conexão sempre cifrada (HTTPS/WSS) quando publicado; cabeçalhos de
+  segurança no servidor.
+- Registros do servidor mínimos, sem conteúdo de jogo e com retenção curta.
+- Sons baixos, sem buzina estridente, sem piscadas rápidas de tela; opção de
+  silenciar e de reduzir movimento nas etapas de acabamento.

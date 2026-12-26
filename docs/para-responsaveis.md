@@ -1,0 +1,34 @@
+# Para os responsáveis
+
+O Volta dos Carrinhos é um jogo de pilotagem feito para uma criança de
+7 anos jogar com a família, cada pessoa no seu celular, tablet ou
+computador, pelo navegador.
+
+## Como funciona
+
+- O carrinho anda sozinho, devagar e na mesma velocidade para todos.
+  A criança só vira para a esquerda e para a direita, com botões enormes.
+- A corrida dura 2 voltas curtas ou 2 minutos, o que acabar primeiro.
+- Não há batida com dano, eliminação nem placar negativo. Sair da pista
+  para a grama só deixa o carrinho mais lento, e ele nunca fica travado.
+- Quem fica para trás recebe uma ajudinha discreta de velocidade até
+  alcançar o grupo, para a corrida continuar divertida até o fim. Isso é
+  igual para qualquer jogador e serve para brincar junto, não para decidir
+  o resultado.
+
+## O que o jogo não faz
+
+- Não pede nome, conta, e-mail, foto nem qualquer dado da criança.
+- Não tem chat, voz nem contato com estranhos. Nas etapas do multiplayer,
+  só entra na sala quem recebeu o código da família.
+- Não tem publicidade, compras, moedas nem recompensas pagas.
+- Não rastreia ninguém: sem analytics de terceiros nem cookies de
+  publicidade.
+
+Detalhes em [segurança infantil e privacidade](seguranca-infantil.md).
+
+## Encerrar
+
+Fechar a aba encerra o jogo na hora. Nas etapas do multiplayer, o
+anfitrião pode fechar a sala a qualquer momento, e a sala expira sozinha
+depois de 30 minutos sem uso. Nada fica guardado depois disso.

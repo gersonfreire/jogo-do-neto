@@ -1,0 +1,15 @@
+{
+  "description": "Jogo simples de pilotagem para criança de 7 anos jogar com a família pelo navegador.",
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "MIT",
+  "name": "volta-dos-carrinhos",
+  "private": true,
+  "scripts": {
+    "start": "node servidor/servidor.mjs",
+    "test": "node --test testes/*.test.mjs"
+  },
+  "type": "module",
+  "version": "0.1.0"
+}

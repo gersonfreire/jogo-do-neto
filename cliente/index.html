@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>Volta dos Carrinhos</title>
+  <link rel="stylesheet" href="/cliente/estilo.css">
+</head>
+<body>
+  <main>
+    <header>
+      <h1>🏁 Volta dos Carrinhos</h1>
+      <p id="placar" aria-live="polite">Volta 1 de 2 · ⭐ 0</p>
+      <div id="relogio" aria-hidden="true"><div id="relogio-barra"></div></div>
+    </header>
+
+    <section id="palco">
+      <canvas id="tela" width="960" height="640" aria-label="Pista do jogo"></canvas>
+      <div id="aviso">
+        <p id="aviso-texto">O carrinho anda sozinho.<br>Você só vira! ◀ ▶</p>
+        <button id="botao-comecar" type="button">▶ Começar</button>
+      </div>
+    </section>
+
+    <nav id="controles" aria-label="Controles do carrinho">
+      <button id="botao-esquerda" type="button" aria-label="Virar para a esquerda">◀</button>
+      <button id="botao-devagar" type="button" aria-label="Ir devagar">🐢<span>devagar</span></button>
+      <button id="botao-direita" type="button" aria-label="Virar para a direita">▶</button>
+    </nav>
+
+    <footer>
+      <p>Setas do teclado ou segurar o mouse também viram o carrinho.</p>
+      <p><a href="/docs/para-responsaveis.md">Para os responsáveis</a></p>
+    </footer>
+  </main>
+  <script type="module" src="/cliente/cliente.js"></script>
+</body>
+</html>
