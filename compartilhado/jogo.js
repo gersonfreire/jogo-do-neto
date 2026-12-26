@@ -104,51 +104,33 @@ export function criarCorrida({ semente = 1 } = {}) {
   };
 }
 
-function nascerEstrela(estado) {
-  const indice = Math.floor(estado.aleatorio() * LINHA_CENTRAL.length);
+export function novaEstrela(aleatorio) {
+  const indice = Math.floor(aleatorio() * LINHA_CENTRAL.length);
   const p = LINHA_CENTRAL[indice];
   const q = LINHA_CENTRAL[(indice + 1) % LINHA_CENTRAL.length];
   const angulo = Math.atan2(q.y - p.y, q.x - p.x);
-  const lado = (estado.aleatorio() - 0.5) * (LARGURA_PISTA - 56);
-  estado.estrelas.push({
+  const lado = (aleatorio() - 0.5) * (LARGURA_PISTA - 56);
+  return {
     x: p.x + Math.cos(angulo + Math.PI / 2) * lado,
     y: p.y + Math.sin(angulo + Math.PI / 2) * lado,
     idade: 0,
-  });
+  };
 }
 
-function diferencaAngulo(a, b) {
+function nascerEstrela(estado) {
+  estado.estrelas.push(novaEstrela(estado.aleatorio));
+}
+
+export function diferencaAngulo(a, b) {
   let d = a - b;
   while (d > Math.PI) d -= Math.PI * 2;
   while (d < -Math.PI) d += Math.PI * 2;
   return d;
 }
 
-// Um passo da corrida. entrada: { esquerda, direita, devagar } (booleanos).
-export function passo(estado, entrada = {}, dt = 1 / 60) {
-  if (estado.terminou) return estado;
-  // dt estranho (aba escondida, relógio pulando) nunca quebra a corrida.
-  const passoSeguro = Number.isFinite(dt) ? Math.min(Math.max(dt, 0), 0.05) : 0;
-  estado.tempo += passoSeguro;
-  const carro = estado.carrinho;
-  const comandos = entrada || {};
-
-  // Esquerda e direita ao mesmo tempo se cancelam: vai reto.
-  const virada = (comandos.direita ? 1 : 0) - (comandos.esquerda ? 1 : 0);
-  carro.angulo += virada * GIRO * passoSeguro;
-  carro.angulo = diferencaAngulo(carro.angulo, 0); // sempre entre -pi e pi
-
-  const antes = pontoMaisProximo(carro.x, carro.y);
-  carro.naGrama = antes.distancia > LARGURA_PISTA / 2;
-  let velocidade = carro.naGrama ? VELOCIDADE_GRAMA : VELOCIDADE;
-  if (comandos.devagar) velocidade = Math.min(velocidade, VELOCIDADE_DEVAGAR);
-  carro.velocidade = velocidade;
-
-  carro.x += Math.cos(carro.angulo) * velocidade * passoSeguro;
-  carro.y += Math.sin(carro.angulo) * velocidade * passoSeguro;
-
-  // Borda macia: nunca sai da área da pista nem trava; desliza de volta
-  // e o focinho vira de leve para o sentido da pista.
+// Borda macia: nunca sai da área da pista nem trava; desliza de volta
+// e o focinho vira de leve para o sentido da pista.
+export function limitarABorda(carro, dt = 1 / 60) {
   const perto = pontoMaisProximo(carro.x, carro.y);
   const limite = LARGURA_PISTA / 2 + MARGEM_GRAMA;
   if (perto.distancia > limite) {
@@ -165,11 +147,44 @@ export function passo(estado, entrada = {}, dt = 1 / 60) {
     }
     const sentido = Math.atan2(seguinte.y - perto.y, seguinte.x - perto.x);
     // Vira o focinho para o sentido da pista, sem depender da taxa de quadros.
-    const forca = 1 - Math.exp(-passoSeguro * 9);
+    const forca = 1 - Math.exp(-dt * 9);
     carro.angulo += diferencaAngulo(sentido, carro.angulo) * forca;
     carro.angulo = diferencaAngulo(carro.angulo, 0);
   }
   carro.naGrama = pontoMaisProximo(carro.x, carro.y).distancia > LARGURA_PISTA / 2;
+  return carro;
+}
+
+// Move um carrinho por um passo. entrada: { esquerda, direita, devagar }.
+// fatorVelocidade é a ajudinha de quem ficou para trás (1 = velocidade normal).
+export function moverCarrinho(carro, entrada = {}, dt = 1 / 60, fatorVelocidade = 1) {
+  const passoSeguro = Number.isFinite(dt) ? Math.min(Math.max(dt, 0), 0.05) : 0;
+  const comandos = entrada || {};
+  // Esquerda e direita ao mesmo tempo se cancelam: vai reto.
+  const virada = (comandos.direita ? 1 : 0) - (comandos.esquerda ? 1 : 0);
+  carro.angulo += virada * GIRO * passoSeguro;
+  carro.angulo = diferencaAngulo(carro.angulo, 0); // sempre entre -pi e pi
+
+  const antes = pontoMaisProximo(carro.x, carro.y);
+  carro.naGrama = antes.distancia > LARGURA_PISTA / 2;
+  const fator = Number.isFinite(fatorVelocidade) ? Math.min(Math.max(fatorVelocidade, 0), 1.5) : 1;
+  let velocidade = (carro.naGrama ? VELOCIDADE_GRAMA : VELOCIDADE) * fator;
+  if (comandos.devagar) velocidade = Math.min(velocidade, VELOCIDADE_DEVAGAR);
+  carro.velocidade = velocidade;
+
+  carro.x += Math.cos(carro.angulo) * velocidade * passoSeguro;
+  carro.y += Math.sin(carro.angulo) * velocidade * passoSeguro;
+  return limitarABorda(carro, passoSeguro);
+}
+
+// Um passo da corrida de um jogador. entrada: { esquerda, direita, devagar }.
+export function passo(estado, entrada = {}, dt = 1 / 60) {
+  if (estado.terminou) return estado;
+  // dt estranho (aba escondida, relógio pulando) nunca quebra a corrida.
+  const passoSeguro = Number.isFinite(dt) ? Math.min(Math.max(dt, 0), 0.05) : 0;
+  estado.tempo += passoSeguro;
+  const carro = estado.carrinho;
+  moverCarrinho(carro, entrada, passoSeguro);
 
   // Portões em ordem: só o seguinte conta.
   const portao = PORTÕES[estado.proximoPortao];

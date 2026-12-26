@@ -11,6 +11,8 @@ computador, pelo navegador.
 - A corrida dura 2 voltas curtas ou 2 minutos, o que acabar primeiro.
 - Não há batida com dano, eliminação nem placar negativo. Sair da pista
   para a grama só deixa o carrinho mais lento, e ele nunca fica travado.
+- Cada jogador é só um carrinho com desenho e cor, escolhido de uma
+  lista. Não há nome digitado.
 - Quem fica para trás recebe uma ajudinha discreta de velocidade até
   alcançar o grupo, para a corrida continuar divertida até o fim. Isso é
   igual para qualquer jogador e serve para brincar junto, não para decidir
@@ -19,8 +21,9 @@ computador, pelo navegador.
 ## O que o jogo não faz
 
 - Não pede nome, conta, e-mail, foto nem qualquer dado da criança.
-- Não tem chat, voz nem contato com estranhos. Nas etapas do multiplayer,
-  só entra na sala quem recebeu o código da família.
+- Não tem chat, voz nem contato com estranhos. A sala é privada: só entra
+  quem recebeu o código de 6 letras e números ou leu o QR Code. Não há
+  lista de salas públicas nem busca de jogadores.
 - Não tem publicidade, compras, moedas nem recompensas pagas.
 - Não rastreia ninguém: sem analytics de terceiros nem cookies de
   publicidade.
@@ -29,6 +32,7 @@ Detalhes em [segurança infantil e privacidade](seguranca-infantil.md).
 
 ## Encerrar
 
-Fechar a aba encerra o jogo na hora. Nas etapas do multiplayer, o
-anfitrião pode fechar a sala a qualquer momento, e a sala expira sozinha
-depois de 30 minutos sem uso. Nada fica guardado depois disso.
+Fechar a aba encerra o jogo na hora. Quem criou a sala pode fechá-la a
+qualquer momento, e a sala expira sozinha depois de 30 minutos sem uso.
+Nada fica guardado depois disso: salas, carrinhos e placares vivem só na
+memória do servidor enquanto a sala existir.

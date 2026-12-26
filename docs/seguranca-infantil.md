@@ -8,10 +8,10 @@ criança é, então não pergunta.**
 - **Nenhum dado pessoal**: sem conta, sem nome, sem e-mail, sem foto, sem
   localização, sem data de nascimento. O jogador é só um carrinho com uma
   cor, válido enquanto a corrida ou a sala existir.
-- **Sem contato com estranhos**: o multiplayer (etapas seguintes do plano)
-  é fechado por desenho — salas privadas com código, sem lista pública, sem
-  pareamento automático, sem chat, sem voz e sem texto livre. A comunicação
-  é só por reações prontas.
+- **Sem contato com estranhos**: o multiplayer é fechado por desenho —
+  salas privadas com código de 6 caracteres e QR Code, sem lista pública,
+  sem pareamento automático, sem chat, sem voz e sem texto livre. A
+  comunicação será só por reações prontas, na etapa de acabamento.
 - **Sem publicidade, sem compras, sem moedas** e sem caixas de recompensa.
   Carrinhos e pistas novos, se um dia existirem, são iguais para todos e
   gratuitos.
@@ -36,9 +36,12 @@ consentimento específico de um responsável e revisão deste documento.
 ## Proteções técnicas
 
 - O cliente só pode dizer "esquerda", "direita" e "devagar" — nunca posição
-  nem velocidade. Nas etapas do multiplayer, o servidor é a autoridade do
-  movimento, dos portões e do placar.
-- Código de sala com tentativas limitadas, para impedir adivinhação.
+  nem velocidade. O servidor é a autoridade do movimento, dos portões e do
+  placar, e ignora qualquer outro campo que o cliente tente mandar.
+- Código de sala sem letras confusas e com tentativas limitadas (trava de
+  um minuto depois de erros seguidos), para impedir adivinhação.
+- Mensagens do cliente têm tamanho e frequência limitados e são validadas
+  uma a uma; mensagem malformada é ignorada sem derrubar a sala.
 - Conexão sempre cifrada (HTTPS/WSS) quando publicado; cabeçalhos de
   segurança no servidor.
 - Registros do servidor mínimos, sem conteúdo de jogo e com retenção curta.

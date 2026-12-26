@@ -10,16 +10,64 @@
   <main>
     <header>
       <h1>🏁 Volta dos Carrinhos</h1>
-      <p id="placar" aria-live="polite">Volta 1 de 2 · ⭐ 0</p>
+      <p id="placar" aria-live="polite">O carrinho anda sozinho. Você só vira! ◀ ▶</p>
       <button id="botao-pausa" type="button" aria-label="Pausar" disabled>⏸</button>
+      <div id="placar-jogadores" aria-label="Placar dos jogadores"></div>
       <div id="relogio" aria-hidden="true"><div id="relogio-barra"></div></div>
     </header>
 
     <section id="palco">
       <canvas id="tela" width="960" height="640" aria-label="Pista do jogo"></canvas>
-      <div id="aviso">
+
+      <div id="tela-inicio" class="painel">
+        <p class="painel-titulo">Jogar com a família 🚗💨</p>
+        <p>Escolha seu carrinho:</p>
+        <div id="escolha-desenho" class="escolha" role="group" aria-label="Desenho do carrinho"></div>
+        <div id="escolha-cor" class="escolha" role="group" aria-label="Cor do carrinho"></div>
+        <button id="botao-criar-sala" class="botao-grande" type="button">🏠 Criar sala</button>
+        <div class="entrar-codigo">
+          <label for="campo-codigo">Código da sala</label>
+          <input id="campo-codigo" type="text" maxlength="6" autocomplete="off"
+                 autocapitalize="characters" spellcheck="false" placeholder="ABC234">
+          <button id="botao-entrar-sala" class="botao-grande" type="button">🚪 Entrar com código</button>
+        </div>
+        <button id="botao-sozinho" class="botao-menor" type="button">▶ Jogar sozinho</button>
+        <p id="erro-inicio" class="erro" aria-live="polite"></p>
+      </div>
+
+      <div id="tela-espera" class="painel escondido">
+        <p class="painel-titulo">Sala da família</p>
+        <p>Código da sala:</p>
+        <p id="codigo-sala" aria-label="Código da sala"></p>
+        <canvas id="qr-sala" width="220" height="220" aria-label="QR Code para entrar na sala"></canvas>
+        <p class="dica">Quem estiver do lado pode ler o QR Code com a câmera.</p>
+        <ul id="lista-jogadores"></ul>
+        <button id="botao-comecar-multi" class="botao-grande" type="button">🏁 Começar a corrida</button>
+        <p id="esperando-anfitriao" class="dica escondido">Esperando quem criou a sala começar…</p>
+        <div class="acoes-sala">
+          <button id="botao-sair-espera" class="botao-menor" type="button">Sair da sala</button>
+          <button id="botao-fechar-sala" class="botao-menor escondido" type="button">Fechar a sala</button>
+        </div>
+        <p id="erro-espera" class="erro" aria-live="polite"></p>
+      </div>
+
+      <div id="tela-contagem" class="escondido" aria-live="polite">
+        <p id="luzes-largada" aria-hidden="true">🔴⚪⚪</p>
+        <p>Prepare-se…</p>
+      </div>
+
+      <div id="tela-fim-multi" class="painel escondido">
+        <p class="painel-titulo">🎉 Fim da corrida!</p>
+        <ul id="lista-resultado"></ul>
+        <button id="botao-correr-de-novo" class="botao-grande" type="button">↻ Correr de novo</button>
+        <p id="esperando-correr-de-novo" class="dica escondido">Esperando quem criou a sala chamar para correr de novo…</p>
+        <button id="botao-sair-fim" class="botao-menor" type="button">Sair da sala</button>
+      </div>
+
+      <div id="aviso" class="escondido">
         <p id="aviso-texto">O carrinho anda sozinho.<br>Você só vira! ◀ ▶</p>
         <button id="botao-comecar" type="button">▶ Começar</button>
+        <button id="botao-voltar-inicio" type="button">🏠 Voltar</button>
       </div>
     </section>
 

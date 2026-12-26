@@ -1,29 +1,65 @@
 import {
   MUNDO, LARGURA_PISTA, LINHA_CENTRAL, PORTÕES, TEMPO_MAXIMO,
-  VOLTAS_PARA_VENCER, criarCorrida, passo, pontoMaisProximo,
+  VOLTAS_PARA_VENCER, criarCorrida, passo, pontoMaisProximo, diferencaAngulo,
 } from '/compartilhado/jogo.js';
+import { CORES, DESENHOS } from '/compartilhado/multiplayer.js';
+import { gerarQRCode } from '/compartilhado/qrcode.js';
 import { criarEntrada } from '/compartilhado/entrada.js';
 
 const tela = document.getElementById('tela');
 const ctx = tela.getContext('2d');
 const placar = document.getElementById('placar');
+const placarJogadores = document.getElementById('placar-jogadores');
 const barra = document.getElementById('relogio-barra');
 const aviso = document.getElementById('aviso');
 const avisoTexto = document.getElementById('aviso-texto');
 const botaoComecar = document.getElementById('botao-comecar');
+const botaoVoltarInicio = document.getElementById('botao-voltar-inicio');
 const botaoPausa = document.getElementById('botao-pausa');
+const telaInicio = document.getElementById('tela-inicio');
+const telaEspera = document.getElementById('tela-espera');
+const telaContagem = document.getElementById('tela-contagem');
+const luzesLargada = document.getElementById('luzes-largada');
+const telaFimMulti = document.getElementById('tela-fim-multi');
+const erroInicio = document.getElementById('erro-inicio');
+const erroEspera = document.getElementById('erro-espera');
+const campoCodigo = document.getElementById('campo-codigo');
 
 const entrada = criarEntrada();
+let modo = 'inicio'; // 'inicio' | 'sozinho' | 'multi'
 let estado = criarCorrida({ semente: Date.now() % 100000 });
 let correndo = false;
 let pausado = false;
 let ultimoQuadro = null;
 let placarMostrado = '';
+let fichasMostradas = '';
+
+// Escolha do carrinho (desenho e cor), feita na tela inicial.
+const escolha = { desenho: DESENHOS[0].id, cor: CORES[0].id };
+
+// Multiplayer: conexão e última foto da sala que o servidor mandou.
+let conexao = null;
+let acaoAoConectar = null;
+let fotoSala = null;
+let fotosCorrida = []; // { recebidoEm, corrida } para interpolar
+let ultimaEntradaEnviada = '';
+let luzVerdeAte = 0;
+
+function mostrar(elemento, mostrarElemento) {
+  elemento.classList.toggle('escondido', !mostrarElemento);
+}
+
+function mostrarSo(painel) {
+  for (const item of [telaInicio, telaEspera, telaFimMulti, aviso]) {
+    mostrar(item, item === painel);
+  }
+}
+
+// ---------- desenho da pista e dos carrinhos ----------
 
 function desenharPista() {
   ctx.fillStyle = '#7ec850'; // grama
   ctx.fillRect(0, 0, MUNDO.largura, MUNDO.altura);
-  // flores na grama, sempre nos mesmos lugares
   ctx.font = '20px serif';
   for (const [x, y] of [[90, 80], [860, 90], [120, 560], [850, 550], [480, 320], [330, 300], [640, 340]]) {
     ctx.fillText('🌼', x, y);
@@ -64,10 +100,11 @@ function desenharSeta(x, y, angulo, cor, tamanho) {
   ctx.restore();
 }
 
-function desenharPortoes() {
+// proximoPortao e carro são do jogador desta tela: só o portão dele brilha.
+function desenharPortoes(proximoPortao, carro, mostrarSeta) {
   const desenhos = ['🏁', '❤️', '🌙', '🎈'];
   PORTÕES.forEach((portao, i) => {
-    const proximo = i === estado.proximoPortao && correndo;
+    const proximo = i === proximoPortao && mostrarSeta;
     ctx.save();
     ctx.translate(portao.x, portao.y);
     ctx.rotate(portao.angulo);
@@ -79,10 +116,8 @@ function desenharPortoes() {
     ctx.textBaseline = 'middle';
     ctx.fillText(desenhos[i], portao.x, portao.y - LARGURA_PISTA / 2 - 24);
   });
-  // seta grande apontando para o portão que brilha
-  if (correndo && !estado.terminou) {
-    const alvo = PORTÕES[estado.proximoPortao];
-    const carro = estado.carrinho;
+  if (mostrarSeta && carro) {
+    const alvo = PORTÕES[proximoPortao];
     const angulo = Math.atan2(alvo.y - carro.y, alvo.x - carro.x);
     desenharSeta(
       carro.x + Math.cos(angulo) * 64,
@@ -93,9 +128,8 @@ function desenharPortoes() {
 }
 
 // Na grama, uma setinha verde aponta de volta para o meio da pista.
-function desenharVoltaParaPista() {
-  if (!correndo || estado.terminou || !estado.carrinho.naGrama) return;
-  const carro = estado.carrinho;
+function desenharVoltaParaPista(carro) {
+  if (!carro || !carro.naGrama) return;
   const meio = pontoMaisProximo(carro.x, carro.y);
   const angulo = Math.atan2(meio.y - carro.y, meio.x - carro.x);
   desenharSeta(
@@ -105,70 +139,417 @@ function desenharVoltaParaPista() {
   );
 }
 
-function desenharEstrelas() {
+function desenharEstrelas(estrelas) {
   ctx.font = '36px serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  for (const estrela of estado.estrelas) ctx.fillText('⭐', estrela.x, estrela.y);
+  for (const estrela of estrelas) ctx.fillText('⭐', estrela.x, estrela.y);
 }
 
-function desenharCarrinho() {
-  const { x, y, angulo } = estado.carrinho;
+function retanguloArredondado(x, y, largura, altura, raio) {
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(x, y, largura, altura, raio);
+  else ctx.rect(x, y, largura, altura);
+  ctx.fill();
+}
+
+function desenharCarrinho({ x, y, angulo, desenho = 'carro', cor = 'vermelho', eu = false }) {
+  const cores = CORES.find((c) => c.id === cor) || CORES[0];
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(angulo);
+  if (eu) { // anel amarelo: "esse sou eu", sem depender só da cor
+    ctx.strokeStyle = '#ffb703';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(0, 0, 44, 0, Math.PI * 2);
+    ctx.stroke();
+  }
   ctx.fillStyle = '#222'; // rodinhas
-  for (const [rx, ry] of [[16, -20], [16, 14], [-22, -20], [-22, 14]]) ctx.fillRect(rx, ry, 14, 7);
-  ctx.fillStyle = '#e63946'; // corpo
-  ctx.beginPath();
-  if (ctx.roundRect) ctx.roundRect(-30, -19, 62, 38, 14); else ctx.rect(-30, -19, 62, 38);
-  ctx.fill();
-  ctx.fillStyle = '#ffd166'; // cabine
-  ctx.beginPath();
-  if (ctx.roundRect) ctx.roundRect(-12, -14, 26, 28, 9); else ctx.rect(-12, -14, 26, 28);
-  ctx.fill();
+  if (desenho === 'trator') {
+    for (const [rx, ry, w, h] of [[14, -20, 12, 7], [14, 13, 12, 7], [-30, -24, 20, 10], [-30, 14, 20, 10]]) {
+      ctx.fillRect(rx, ry, w, h);
+    }
+  } else {
+    for (const [rx, ry] of [[16, -20], [16, 14], [-22, -20], [-22, 14]]) ctx.fillRect(rx, ry, 14, 7);
+  }
+  ctx.fillStyle = cores.corpo;
+  if (desenho === 'onibus') {
+    retanguloArredondado(-36, -20, 74, 40, 12);
+    ctx.fillStyle = cores.cabine;
+    for (const wx of [-28, -12, 4, 20]) retanguloArredondado(wx, -14, 11, 28, 4);
+  } else if (desenho === 'caminhao') {
+    retanguloArredondado(-36, -20, 44, 40, 5); // baú
+    ctx.fillStyle = cores.cabine;
+    retanguloArredondado(10, -17, 24, 34, 8); // cabine
+  } else if (desenho === 'trator') {
+    retanguloArredondado(-16, -16, 46, 32, 10);
+    ctx.fillStyle = cores.cabine;
+    retanguloArredondado(-24, -14, 24, 28, 8);
+  } else {
+    retanguloArredondado(-30, -19, 62, 38, 14);
+    ctx.fillStyle = cores.cabine;
+    retanguloArredondado(-12, -14, 26, 28, 9);
+  }
   ctx.fillStyle = '#fff'; // faróis
-  ctx.beginPath(); ctx.arc(29, -10, 4, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.arc(29, 10, 4, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(31, -10, 4, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(31, 10, 4, 0, Math.PI * 2); ctx.fill();
   ctx.restore();
 }
 
-function desenhar() {
-  desenharPista();
-  desenharPortoes();
-  desenharVoltaParaPista();
-  desenharEstrelas();
-  desenharCarrinho();
-  const volta = Math.min(estado.volta, VOLTAS_PARA_VENCER);
-  const textoPlacar = `Volta ${volta} de ${VOLTAS_PARA_VENCER} · ⭐ ${estado.estrelasColetadas}`;
-  // Só mexe no texto quando muda: o leitor de tela não fica repetindo o placar.
-  if (textoPlacar !== placarMostrado) {
-    placarMostrado = textoPlacar;
-    placar.textContent = textoPlacar;
+// Posições interpoladas entre as fotos do servidor, para o movimento
+// ficar suave mesmo com foto nova só 15 vezes por segundo.
+function corridaInterpolada(agora) {
+  if (fotosCorrida.length === 0) return null;
+  const alvo = agora - 90; // um passinho atrás, entre duas fotos
+  let anterior = fotosCorrida[0];
+  let seguinte = null;
+  for (const foto of fotosCorrida) {
+    if (foto.recebidoEm <= alvo) anterior = foto;
+    else { seguinte = foto; break; }
   }
-  barra.style.width = `${Math.max(0, 100 - (estado.tempo / TEMPO_MAXIMO) * 100)}%`;
+  if (!seguinte) {
+    // Foto mais nova que o alvo: avança um pouquinho pela velocidade.
+    const avanco = Math.min(0.09, Math.max(0, (alvo - anterior.recebidoEm) / 1000));
+    return {
+      ...anterior.corrida,
+      jogadores: anterior.corrida.jogadores.map((jogador) => ({
+        ...jogador,
+        x: jogador.x + Math.cos(jogador.angulo) * jogador.velocidade * avanco,
+        y: jogador.y + Math.sin(jogador.angulo) * jogador.velocidade * avanco,
+      })),
+    };
+  }
+  const trecho = seguinte.recebidoEm - anterior.recebidoEm;
+  const fracao = trecho > 0 ? Math.min(1, Math.max(0, (alvo - anterior.recebidoEm) / trecho)) : 1;
+  return {
+    ...seguinte.corrida,
+    jogadores: seguinte.corrida.jogadores.map((jogador) => {
+      const antes = anterior.corrida.jogadores.find((j) => j.id === jogador.id);
+      if (!antes) return jogador;
+      return {
+        ...jogador,
+        x: antes.x + (jogador.x - antes.x) * fracao,
+        y: antes.y + (jogador.y - antes.y) * fracao,
+        angulo: antes.angulo + diferencaAngulo(jogador.angulo, antes.angulo) * fracao,
+      };
+    }),
+  };
 }
 
-function quadro(agora) {
-  if (correndo && !pausado) {
-    const dt = ultimoQuadro === null ? 1 / 60 : (agora - ultimoQuadro) / 1000;
-    passo(estado, entrada.estado(), dt);
-    if (estado.terminou) {
-      correndo = false;
-      avisoTexto.innerHTML = estado.motivoFim === 'voltas'
-        ? `🎉 Você completou a corrida!<br>⭐ ${estado.estrelasColetadas} estrelas`
-        : `🎉 Fim da corrida!<br>${estado.voltasCompletas} volta(s) · ⭐ ${estado.estrelasColetadas} estrelas`;
-      botaoComecar.textContent = '↻ Correr de novo';
-      botaoPausa.disabled = true;
-      entrada.soltarTudo();
-      pintarBotoes();
-      aviso.classList.remove('escondido');
+function desenhar(agora = performance.now()) {
+  desenharPista();
+  if (modo === 'multi' && fotoSala) {
+    const corrida = corridaInterpolada(agora);
+    const eu = corrida?.jogadores.find((j) => j.id === fotoSala.meuId);
+    const correndoAgora = fotoSala.fase === 'correndo';
+    desenharPortoes(eu?.proximoPortao ?? 1, eu, correndoAgora);
+    if (correndoAgora) desenharVoltaParaPista(eu);
+    desenharEstrelas(corrida?.estrelas || []);
+    for (const jogador of corrida?.jogadores || []) {
+      desenharCarrinho({ ...jogador, eu: jogador.id === fotoSala.meuId });
+    }
+    const restante = corrida?.tempoRestante ?? TEMPO_MAXIMO;
+    barra.style.width = `${Math.max(0, (restante / TEMPO_MAXIMO) * 100)}%`;
+    atualizarPlacarMulti(corrida);
+    return;
+  }
+  desenharPortoes(estado.proximoPortao, estado.carrinho, correndo && !estado.terminou);
+  if (correndo && !estado.terminou) desenharVoltaParaPista(estado.carrinho);
+  desenharEstrelas(estado.estrelas);
+  desenharCarrinho({ ...estado.carrinho, desenho: escolha.desenho, cor: escolha.cor, eu: modo === 'sozinho' });
+  if (modo === 'sozinho') {
+    const volta = Math.min(estado.volta, VOLTAS_PARA_VENCER);
+    const textoPlacar = `Volta ${volta} de ${VOLTAS_PARA_VENCER} · ⭐ ${estado.estrelasColetadas}`;
+    if (textoPlacar !== placarMostrado) {
+      placarMostrado = textoPlacar;
+      placar.textContent = textoPlacar;
+    }
+    barra.style.width = `${Math.max(0, 100 - (estado.tempo / TEMPO_MAXIMO) * 100)}%`;
+  }
+}
+
+function atualizarPlacarMulti(corrida) {
+  if (!corrida || !fotoSala) return;
+  const fichas = corrida.jogadores.map((jogador) => {
+    const desenho = DESENHOS.find((d) => d.id === jogador.desenho) || DESENHOS[0];
+    const eu = jogador.id === fotoSala.meuId;
+    return `<span class="ficha-jogador${eu ? ' eu' : ''}">${desenho.emoji} ${jogador.nome} · volta ${jogador.volta}/${VOLTAS_PARA_VENCER} · ⭐ ${jogador.estrelasColetadas}</span>`;
+  }).join('');
+  if (fichas !== fichasMostradas) {
+    fichasMostradas = fichas;
+    placarJogadores.innerHTML = fichas;
+  }
+  const eu = corrida.jogadores.find((j) => j.id === fotoSala.meuId);
+  if (eu) {
+    const texto = `Você: volta ${eu.volta} de ${VOLTAS_PARA_VENCER} · ⭐ ${eu.estrelasColetadas}`;
+    if (texto !== placarMostrado) {
+      placarMostrado = texto;
+      placar.textContent = texto;
     }
   }
-  ultimoQuadro = agora;
-  desenhar();
-  requestAnimationFrame(quadro);
 }
+
+// ---------- telas e fluxo ----------
+
+function voltarParaInicio(mensagem = '') {
+  modo = 'inicio';
+  correndo = false;
+  fotoSala = null;
+  fotosCorrida = [];
+  fichasMostradas = '';
+  placarJogadores.innerHTML = '';
+  placar.textContent = 'O carrinho anda sozinho. Você só vira! ◀ ▶';
+  placarMostrado = placar.textContent;
+  barra.style.width = '100%';
+  botaoPausa.disabled = true;
+  mostrar(telaContagem, false);
+  mostrarSo(telaInicio);
+  erroInicio.textContent = mensagem;
+  entrada.soltarTudo();
+  pintarBotoes();
+  estado = criarCorrida({ semente: Date.now() % 100000 });
+}
+
+function desenharQR(codigo) {
+  const endereco = `${location.origin}/?sala=${codigo}`;
+  const qr = gerarQRCode(endereco);
+  const canvas = document.getElementById('qr-sala');
+  const contexto = canvas.getContext('2d');
+  const margem = 4; // respiro claro ao redor, como o QR pede
+  const modulo = canvas.width / (qr.tamanho + margem * 2);
+  contexto.fillStyle = '#fff';
+  contexto.fillRect(0, 0, canvas.width, canvas.height);
+  contexto.fillStyle = '#17324a';
+  qr.modulos.forEach((linha, y) => {
+    linha.forEach((escuro, x) => {
+      if (escuro) {
+        contexto.fillRect((x + margem) * modulo, (y + margem) * modulo, Math.ceil(modulo), Math.ceil(modulo));
+      }
+    });
+  });
+}
+
+function atualizarEspera() {
+  document.getElementById('codigo-sala').textContent = fotoSala.codigo;
+  desenharQR(fotoSala.codigo);
+  const lista = document.getElementById('lista-jogadores');
+  lista.innerHTML = fotoSala.jogadores.map((jogador) => {
+    const desenho = DESENHOS.find((d) => d.id === jogador.desenho) || DESENHOS[0];
+    const marcas = [
+      jogador.id === fotoSala.meuId ? '(você)' : '',
+      jogador.anfitriao ? '🏠' : '',
+    ].filter(Boolean).join(' ');
+    return `<li>${desenho.emoji} ${jogador.nome} ${marcas}</li>`;
+  }).join('');
+  const botaoComecarMulti = document.getElementById('botao-comecar-multi');
+  mostrar(botaoComecarMulti, fotoSala.souAnfitriao);
+  botaoComecarMulti.disabled = fotoSala.jogadores.length < 2;
+  botaoComecarMulti.textContent = fotoSala.jogadores.length < 2
+    ? 'Esperando outro carrinho…'
+    : '🏁 Começar a corrida';
+  mostrar(document.getElementById('esperando-anfitriao'), !fotoSala.souAnfitriao);
+  mostrar(document.getElementById('botao-fechar-sala'), fotoSala.souAnfitriao);
+}
+
+function atualizarFim() {
+  const resultado = fotoSala.corrida?.resultado;
+  const lista = document.getElementById('lista-resultado');
+  if (resultado) {
+    lista.innerHTML = resultado.jogadores.map((jogador) => {
+      const desenho = DESENHOS.find((d) => d.id === jogador.desenho) || DESENHOS[0];
+      const venceu = resultado.vencedores.includes(jogador.id);
+      const eu = jogador.id === fotoSala.meuId ? ' (você)' : '';
+      return `<li class="${venceu ? 'vencedor' : ''}">${venceu ? '🏆' : '🎈'} ${desenho.emoji} ${jogador.nome}${eu} · ${jogador.voltasCompletas} volta(s) · ⭐ ${jogador.estrelasColetadas}</li>`;
+    }).join('');
+  }
+  mostrar(document.getElementById('botao-correr-de-novo'), fotoSala.souAnfitriao);
+  mostrar(document.getElementById('esperando-correr-de-novo'), !fotoSala.souAnfitriao);
+}
+
+function tratarFotoSala(foto) {
+  const faseAnterior = fotoSala?.fase;
+  fotoSala = foto;
+  modo = 'multi';
+  botaoPausa.disabled = true; // corrida com a família não pausa numa tela só
+  if (foto.corrida) {
+    fotosCorrida.push({ recebidoEm: performance.now(), corrida: foto.corrida });
+    if (fotosCorrida.length > 12) fotosCorrida.splice(0, fotosCorrida.length - 12);
+  }
+  if (foto.fase === 'espera') {
+    fotosCorrida = [];
+    fichasMostradas = '';
+    placarJogadores.innerHTML = '';
+    erroEspera.textContent = '';
+    mostrar(telaContagem, false);
+    mostrarSo(telaEspera);
+    atualizarEspera();
+    placar.textContent = 'Sala da família: esperando começar 🏁';
+    placarMostrado = placar.textContent;
+  } else if (foto.fase === 'contagem') {
+    mostrarSo(null);
+    mostrar(telaContagem, true);
+    const acesas = Math.min(3, Math.max(1, 4 - (foto.contagem ?? 3)));
+    luzesLargada.textContent = '🔴'.repeat(acesas) + '⚪'.repeat(3 - acesas);
+  } else if (foto.fase === 'correndo') {
+    mostrarSo(null);
+    if (faseAnterior === 'contagem') {
+      luzesLargada.textContent = '🟢🟢🟢';
+      luzVerdeAte = performance.now() + 700;
+      mostrar(telaContagem, true);
+    } else if (performance.now() > luzVerdeAte) {
+      mostrar(telaContagem, false);
+    }
+  } else if (foto.fase === 'fim') {
+    mostrar(telaContagem, false);
+    mostrarSo(telaFimMulti);
+    atualizarFim();
+    entrada.soltarTudo();
+    pintarBotoes();
+  }
+}
+
+// ---------- conexão com o servidor ----------
+
+function conectar(acao) {
+  if (conexao && conexao.readyState === WebSocket.OPEN) {
+    acao();
+    return;
+  }
+  acaoAoConectar = acao;
+  if (conexao && conexao.readyState === WebSocket.CONNECTING) return;
+  const protocolo = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  conexao = new WebSocket(`${protocolo}//${location.host}/ws`);
+  conexao.addEventListener('open', () => {
+    const pendente = acaoAoConectar;
+    acaoAoConectar = null;
+    pendente?.();
+  });
+  conexao.addEventListener('message', (evento) => {
+    let mensagem;
+    try {
+      mensagem = JSON.parse(evento.data);
+    } catch {
+      return;
+    }
+    if (mensagem.tipo === 'estado') tratarFotoSala(mensagem);
+    else if (mensagem.tipo === 'erro') {
+      if (modo === 'multi') erroEspera.textContent = mensagem.mensagem;
+      else erroInicio.textContent = mensagem.mensagem;
+    } else if (mensagem.tipo === 'salaFechada') {
+      voltarParaInicio(mensagem.motivo || 'A sala fechou.');
+    } else if (mensagem.tipo === 'saiu') {
+      voltarParaInicio();
+    }
+  });
+  conexao.addEventListener('close', () => {
+    conexao = null;
+    if (modo === 'multi') voltarParaInicio('A conexão caiu. Crie ou entre numa sala de novo.');
+  });
+  conexao.addEventListener('error', () => {
+    if (modo !== 'multi') erroInicio.textContent = 'Não consegui falar com o servidor do jogo.';
+  });
+}
+
+function enviar(objeto) {
+  if (conexao && conexao.readyState === WebSocket.OPEN) {
+    conexao.send(JSON.stringify(objeto));
+  }
+}
+
+// Entrada multiplayer: manda quando muda e repete de tempos em tempos,
+// para o servidor saber que o botão continua apertado.
+function enviarEntradaMulti(forcar = false) {
+  if (modo !== 'multi' || !fotoSala) return;
+  if (fotoSala.fase !== 'correndo' && fotoSala.fase !== 'contagem') return;
+  const atual = entrada.estado();
+  const texto = JSON.stringify(atual);
+  if (forcar || texto !== ultimaEntradaEnviada) {
+    ultimaEntradaEnviada = texto;
+    enviar({ tipo: 'entrada', ...atual });
+  }
+}
+setInterval(() => enviarEntradaMulti(true), 200);
+
+// ---------- botões das telas ----------
+
+function montarEscolha() {
+  const caixaDesenho = document.getElementById('escolha-desenho');
+  caixaDesenho.innerHTML = DESENHOS.map((desenho) => (
+    `<button type="button" data-desenho="${desenho.id}" aria-label="${desenho.nome}">${desenho.emoji}</button>`
+  )).join('');
+  const caixaCor = document.getElementById('escolha-cor');
+  caixaCor.innerHTML = CORES.map((cor) => (
+    `<button type="button" data-cor="${cor.id}" aria-label="Cor ${cor.nome}"></button>`
+  )).join('');
+  caixaCor.querySelectorAll('button').forEach((botao) => {
+    botao.style.background = CORES.find((cor) => cor.id === botao.dataset.cor).corpo;
+  });
+  const pintar = () => {
+    caixaDesenho.querySelectorAll('button').forEach((botao) => {
+      botao.classList.toggle('selecionado', botao.dataset.desenho === escolha.desenho);
+    });
+    caixaCor.querySelectorAll('button').forEach((botao) => {
+      botao.classList.toggle('selecionado', botao.dataset.cor === escolha.cor);
+    });
+  };
+  caixaDesenho.addEventListener('click', (evento) => {
+    const botao = evento.target.closest('button');
+    if (botao) { escolha.desenho = botao.dataset.desenho; pintar(); }
+  });
+  caixaCor.addEventListener('click', (evento) => {
+    const botao = evento.target.closest('button');
+    if (botao) { escolha.cor = botao.dataset.cor; pintar(); }
+  });
+  pintar();
+}
+montarEscolha();
+
+document.getElementById('botao-criar-sala').addEventListener('click', () => {
+  erroInicio.textContent = '';
+  conectar(() => enviar({ tipo: 'criar', ...escolha }));
+});
+document.getElementById('botao-entrar-sala').addEventListener('click', () => {
+  const codigo = campoCodigo.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (codigo.length !== 6) {
+    erroInicio.textContent = 'O código da sala tem 6 letras e números.';
+    return;
+  }
+  erroInicio.textContent = '';
+  conectar(() => enviar({ tipo: 'entrar', codigo, ...escolha }));
+});
+campoCodigo.addEventListener('input', () => {
+  campoCodigo.value = campoCodigo.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+});
+document.getElementById('botao-comecar-multi').addEventListener('click', () => {
+  erroEspera.textContent = '';
+  enviar({ tipo: 'comecar' });
+});
+document.getElementById('botao-correr-de-novo').addEventListener('click', () => {
+  enviar({ tipo: 'correrDeNovo' });
+});
+for (const id of ['botao-sair-espera', 'botao-sair-fim']) {
+  document.getElementById(id).addEventListener('click', () => enviar({ tipo: 'sair' }));
+}
+document.getElementById('botao-fechar-sala').addEventListener('click', () => {
+  enviar({ tipo: 'fecharSala' });
+});
+
+// Chegou pelo QR Code: o código já vem preenchido, é só escolher o
+// carrinho e tocar em entrar.
+const codigoDaUrl = new URLSearchParams(location.search).get('sala');
+if (codigoDaUrl) {
+  campoCodigo.value = codigoDaUrl.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+}
+
+// ---------- corrida de um jogador (treino) ----------
+
+document.getElementById('botao-sozinho').addEventListener('click', () => {
+  modo = 'sozinho';
+  mostrarSo(aviso);
+  avisoTexto.innerHTML = 'O carrinho anda sozinho.<br>Você só vira! ◀ ▶';
+  botaoComecar.textContent = '▶ Começar';
+});
 
 botaoComecar.addEventListener('click', () => {
   estado = criarCorrida({ semente: Date.now() % 100000 });
@@ -180,12 +561,13 @@ botaoComecar.addEventListener('click', () => {
   entrada.soltarTudo();
   pintarBotoes();
   ultimoQuadro = null;
-  aviso.classList.add('escondido');
+  mostrar(aviso, false);
   botaoComecar.blur(); // depois, espaço é o "devagar", não um novo clique
 });
+botaoVoltarInicio.addEventListener('click', () => voltarParaInicio());
 
 function pausar(alternar) {
-  if (!correndo) return;
+  if (modo !== 'sozinho' || !correndo) return;
   pausado = alternar ? !pausado : true;
   entrada.soltarTudo();
   pintarBotoes();
@@ -195,9 +577,32 @@ function pausar(alternar) {
 }
 botaoPausa.addEventListener('click', () => { pausar(true); botaoPausa.blur(); });
 
-// Botões grandes: apertar e segurar, com dedo ou mouse. Cada dedo é uma
-// origem própria, então virar e "devagar" ao mesmo tempo funciona, e
-// soltar um dedo não solta o outro.
+function quadro(agora) {
+  if (modo === 'sozinho' && correndo && !pausado) {
+    const dt = ultimoQuadro === null ? 1 / 60 : (agora - ultimoQuadro) / 1000;
+    passo(estado, entrada.estado(), dt);
+    if (estado.terminou) {
+      correndo = false;
+      avisoTexto.innerHTML = estado.motivoFim === 'voltas'
+        ? `🎉 Você completou a corrida!<br>⭐ ${estado.estrelasColetadas} estrelas`
+        : `🎉 Fim da corrida!<br>${estado.voltasCompletas} volta(s) · ⭐ ${estado.estrelasColetadas} estrelas`;
+      botaoComecar.textContent = '↻ Correr de novo';
+      botaoPausa.disabled = true;
+      entrada.soltarTudo();
+      pintarBotoes();
+      mostrar(aviso, true);
+    }
+  }
+  if (modo === 'multi' && performance.now() > luzVerdeAte && fotoSala?.fase === 'correndo') {
+    mostrar(telaContagem, false);
+  }
+  ultimoQuadro = agora;
+  desenhar(agora);
+  requestAnimationFrame(quadro);
+}
+
+// ---------- controles ----------
+
 const botoes = {
   esquerda: document.getElementById('botao-esquerda'),
   direita: document.getElementById('botao-direita'),
@@ -215,8 +620,13 @@ function ligarBotao(campo) {
     try { botao.setPointerCapture(e.pointerId); } catch { /* navegador antigo */ }
     entrada.pressionar(`botao-${e.pointerId}`, campo);
     pintarBotoes();
+    enviarEntradaMulti();
   });
-  const soltar = (e) => { entrada.soltar(`botao-${e.pointerId}`); pintarBotoes(); };
+  const soltar = (e) => {
+    entrada.soltar(`botao-${e.pointerId}`);
+    pintarBotoes();
+    enviarEntradaMulti();
+  };
   botao.addEventListener('pointerup', soltar);
   botao.addEventListener('pointercancel', soltar);
   botao.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -225,41 +635,66 @@ ligarBotao('esquerda');
 ligarBotao('direita');
 ligarBotao('devagar');
 
-// Teclado: setas ou A/D viram; seta para baixo ou espaço é o devagar.
-// preventDefault também no soltar: espaço não pode "clicar" de novo no
-// botão Começar e reiniciar a corrida no meio.
 const teclas = {
   ArrowLeft: 'esquerda', a: 'esquerda', A: 'esquerda',
   ArrowRight: 'direita', d: 'direita', D: 'direita',
   ArrowDown: 'devagar', ' ': 'devagar',
 };
 addEventListener('keydown', (e) => {
+  // Digitando o código da sala, as teclas são do campo, não do carrinho.
+  if (e.target === campoCodigo) return;
   const campo = teclas[e.key];
-  if (campo) { entrada.pressionar(`tecla-${e.key}`, campo); pintarBotoes(); e.preventDefault(); }
+  if (campo) {
+    entrada.pressionar(`tecla-${e.key}`, campo);
+    pintarBotoes();
+    enviarEntradaMulti();
+    e.preventDefault();
+  }
 });
 addEventListener('keyup', (e) => {
+  if (e.target === campoCodigo) return;
   const campo = teclas[e.key];
-  if (campo) { entrada.soltar(`tecla-${e.key}`); pintarBotoes(); e.preventDefault(); }
+  if (campo) {
+    entrada.soltar(`tecla-${e.key}`);
+    pintarBotoes();
+    enviarEntradaMulti();
+    e.preventDefault();
+  }
 });
 
 // Mouse ou dedo na pista: segurar do lado esquerdo/direito vira para lá.
+// Com um painel aberto, o toque é do painel, não da pista.
 tela.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   const caixa = tela.getBoundingClientRect();
   const lado = (e.clientX - caixa.left) / caixa.width < 0.5 ? 'esquerda' : 'direita';
   entrada.pressionar(`pista-${e.pointerId}`, lado);
   pintarBotoes();
+  enviarEntradaMulti();
 });
 for (const evento of ['pointerup', 'pointercancel']) {
-  addEventListener(evento, (e) => { entrada.soltar(`pista-${e.pointerId}`); pintarBotoes(); });
+  addEventListener(evento, (e) => {
+    entrada.soltar(`pista-${e.pointerId}`);
+    pintarBotoes();
+    enviarEntradaMulti();
+  });
 }
 tela.addEventListener('contextmenu', (e) => e.preventDefault());
 
-// Trocar de aba ou de aplicativo pausa e solta tudo: nada fica "apertado"
-// sozinho quando a criança volta.
-addEventListener('blur', () => { entrada.soltarTudo(); pintarBotoes(); });
+// Trocar de aba ou de aplicativo solta tudo: nada fica "apertado"
+// sozinho. Sozinho, pausa; com a família, o carrinho segue reto.
+addEventListener('blur', () => {
+  entrada.soltarTudo();
+  pintarBotoes();
+  enviarEntradaMulti();
+});
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) pausar(false);
+  if (document.hidden) {
+    if (modo === 'sozinho') pausar(false);
+    entrada.soltarTudo();
+    pintarBotoes();
+    enviarEntradaMulti();
+  }
 });
 
 desenhar();
