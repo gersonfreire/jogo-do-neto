@@ -11,7 +11,9 @@ criança é, então não pergunta.**
 - **Sem contato com estranhos**: o multiplayer é fechado por desenho —
   salas privadas com código de 6 caracteres e QR Code, sem lista pública,
   sem pareamento automático, sem chat, sem voz e sem texto livre. A
-  comunicação será só por reações prontas, na etapa de acabamento.
+  comunicação é só por quatro reações prontas (coração, palmas,
+  bandeirinha e "Boa!"), com limite de uma a cada dois segundos por
+  jogador, conferido pelo servidor.
 - **Sem publicidade, sem compras, sem moedas** e sem caixas de recompensa.
   Carrinhos e pistas novos, se um dia existirem, são iguais para todos e
   gratuitos.
@@ -35,9 +37,11 @@ consentimento específico de um responsável e revisão deste documento.
 
 ## Proteções técnicas
 
-- O cliente só pode dizer "esquerda", "direita" e "devagar" — nunca posição
-  nem velocidade. O servidor é a autoridade do movimento, dos portões e do
-  placar, e ignora qualquer outro campo que o cliente tente mandar.
+- O cliente só pode dizer "esquerda", "direita" e "devagar" e mandar um
+  dos quatro ids de reação pronta — nunca posição, velocidade nem texto.
+  O servidor é a autoridade do movimento, dos portões, das estrelas, do
+  placar e do limite das reações, e ignora qualquer outro campo que o
+  cliente tente mandar.
 - Código de sala sem letras confusas e com tentativas limitadas (trava de
   um minuto depois de erros seguidos), para impedir adivinhação.
 - Mensagens do cliente têm tamanho e frequência limitados e são validadas
@@ -45,5 +49,7 @@ consentimento específico de um responsável e revisão deste documento.
 - Conexão sempre cifrada (HTTPS/WSS) quando publicado; cabeçalhos de
   segurança no servidor.
 - Registros do servidor mínimos, sem conteúdo de jogo e com retenção curta.
-- Sons baixos, sem buzina estridente, sem piscadas rápidas de tela; opção de
-  silenciar e de reduzir movimento nas etapas de acabamento.
+- Sons baixos e gerados no aparelho, sem buzina estridente e sem piscadas
+  rápidas de tela; botões de silenciar e de reduzir movimento no topo da
+  tela, respeitando também o pedido de movimento reduzido do aparelho.
+  As duas escolhas ficam só no aparelho e nunca vão para o servidor.

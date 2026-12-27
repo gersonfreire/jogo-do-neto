@@ -12,6 +12,10 @@
       <h1>🏁 Volta dos Carrinhos</h1>
       <p id="placar" aria-live="polite">O carrinho anda sozinho. Você só vira! ◀ ▶</p>
       <button id="botao-pausa" type="button" aria-label="Pausar" disabled>⏸</button>
+      <div id="preferencias" role="group" aria-label="Som e movimento">
+        <button id="botao-som" type="button" aria-pressed="true">🔊 Som ligado</button>
+        <button id="botao-movimento" type="button" aria-pressed="false">✨ Movimento normal</button>
+      </div>
       <div id="placar-jogadores" aria-label="Placar dos jogadores"></div>
       <div id="relogio" aria-hidden="true"><div id="relogio-barra"></div></div>
     </header>
@@ -32,7 +36,28 @@
           <button id="botao-entrar-sala" class="botao-grande" type="button">🚪 Entrar com código</button>
         </div>
         <button id="botao-sozinho" class="botao-menor" type="button">▶ Jogar sozinho</button>
+        <button id="botao-como-jogar" class="botao-menor" type="button">❓ Como jogar</button>
         <p id="erro-inicio" class="erro" aria-live="polite"></p>
+      </div>
+
+      <div id="tela-como-jogar" class="painel escondido">
+        <p class="painel-titulo">Como jogar</p>
+        <div class="passos-como-jogar">
+          <div class="passo">
+            <p class="passo-desenho" aria-hidden="true">🏠 🔢 📷</p>
+            <p><strong>1.</strong> Crie a sala ou entre com o código da família.</p>
+          </div>
+          <div class="passo">
+            <p class="passo-desenho virando" aria-hidden="true">◀ 🚗 ▶</p>
+            <p><strong>2.</strong> O carrinho anda sozinho. Você só vira!</p>
+          </div>
+          <div class="passo">
+            <p class="passo-desenho" aria-hidden="true">🏁 ⭐ ❤️</p>
+            <p><strong>3.</strong> Siga o portão que brilha e pegue as estrelas.</p>
+          </div>
+        </div>
+        <p class="dica">Na corrida, os botões ❤️ 👏 🏁 👍 mandam uma comemoração para a família. Sem escrever nada!</p>
+        <button id="botao-voltar-como-jogar" class="botao-grande" type="button">▶ Entendi!</button>
       </div>
 
       <div id="tela-espera" class="painel escondido">
@@ -57,6 +82,7 @@
       </div>
 
       <div id="tela-fim-multi" class="painel escondido">
+        <p class="bandeirinhas" aria-hidden="true">🏁🎈🏁🎈🏁🎈🏁</p>
         <p class="painel-titulo">🎉 Fim da corrida!</p>
         <ul id="lista-resultado"></ul>
         <button id="botao-correr-de-novo" class="botao-grande" type="button">↻ Correr de novo</button>
@@ -65,11 +91,20 @@
       </div>
 
       <div id="aviso" class="escondido">
+        <p id="bandeirinhas-aviso" class="bandeirinhas escondido" aria-hidden="true">🏁🎈🏁🎈🏁🎈🏁</p>
         <p id="aviso-texto">O carrinho anda sozinho.<br>Você só vira! ◀ ▶</p>
         <button id="botao-comecar" type="button">▶ Começar</button>
         <button id="botao-voltar-inicio" type="button">🏠 Voltar</button>
       </div>
+      <div id="reacoes-flutuantes" aria-live="polite" aria-label="Reações da família"></div>
     </section>
+
+    <nav id="reacoes" class="escondido" aria-label="Reações prontas">
+      <button type="button" data-reacao="coracao" aria-label="Mandar coração">❤️</button>
+      <button type="button" data-reacao="palmas" aria-label="Mandar palmas">👏</button>
+      <button type="button" data-reacao="bandeirinha" aria-label="Mandar bandeirinha">🏁</button>
+      <button type="button" data-reacao="boa" aria-label="Mandar Boa!">👍<span>Boa!</span></button>
+    </nav>
 
     <nav id="controles" aria-label="Controles do carrinho">
       <button id="botao-esquerda" type="button" aria-label="Virar para a esquerda">◀</button>

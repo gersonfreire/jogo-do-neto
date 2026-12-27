@@ -7,6 +7,7 @@ import {
   MAX_JOGADORES, MIN_JOGADORES, corLivre, criarCorridaMulti, desenhoValido,
   fotoDaCorrida, nomeDoCarrinho, passoMulti,
 } from './multiplayer.js';
+import { podeReagir, reacaoValida, reacoesVisiveis } from './reacoes.js';
 
 // Sem letras e números confusos ao ler em voz alta (nada de O/0, I/1, L).
 export const ALFABETO_CODIGO = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -63,6 +64,7 @@ export function criarGerenciadorDeSalas({
       conectado: true,
       entrada: { esquerda: false, direita: false, devagar: false },
       entradaEm: 0,
+      ultimaReacaoEm: 0,
     };
   }
 
@@ -90,6 +92,7 @@ export function criarGerenciadorDeSalas({
         anfitriao: jogador.id === sala.anfitriaoId,
       })),
       corrida: sala.corrida ? fotoDaCorrida(sala.corrida) : null,
+      reacoes: reacoesVisiveis(sala.reacoes, agora()),
     };
   }
 
@@ -101,6 +104,8 @@ export function criarGerenciadorDeSalas({
         jogadores: [],
         anfitriaoId: null,
         corrida: null,
+        reacoes: [],
+        proximaReacaoId: 1,
         contagemRestante: 0,
         ultimoUso: agora(),
         semente: Math.floor(aleatorio() * 100000) + 1,
@@ -167,6 +172,7 @@ export function criarGerenciadorDeSalas({
       if (sala.jogadores.length < MIN_JOGADORES) {
         return { erro: 'Precisa de pelo menos 2 carrinhos para correr.' };
       }
+      sala.reacoes = [];
       sala.fase = 'contagem';
       sala.contagemRestante = CONTAGEM_LARGADA_SEGUNDOS;
       sala.corrida = criarCorridaMulti(sala.jogadores, { semente: sala.semente++ });
@@ -185,6 +191,7 @@ export function criarGerenciadorDeSalas({
       if (sala.fase !== 'fim') return { erro: 'A corrida ainda não terminou.' };
       sala.fase = 'espera';
       sala.corrida = null;
+      sala.reacoes = [];
       tocar(sala);
       return { sala };
     },
@@ -203,10 +210,41 @@ export function criarGerenciadorDeSalas({
       return true;
     },
 
+    // Reação pronta: só um dos quatro ids da lista fechada, um a cada
+    // dois segundos por jogador. Texto livre, id inventado ou reação
+    // rápida demais são recusados sem derrubar nada — e nada do que o
+    // cliente mandar além do id entra na reação que os outros veem.
+    registrarReacao(sala, jogadorId, reacaoId) {
+      const jogador = sala.jogadores.find((j) => j.id === jogadorId);
+      if (!jogador) return { erro: 'Jogador não está na sala.' };
+      const escolhida = reacaoValida(reacaoId);
+      if (!escolhida) return { erro: 'Reação não conhecida.' };
+      const instante = agora();
+      if (!podeReagir(jogador.ultimaReacaoEm, instante)) {
+        return { erro: 'Devagarinho: uma reação de cada vez.' };
+      }
+      jogador.ultimaReacaoEm = instante;
+      const reacao = {
+        id: sala.proximaReacaoId++,
+        jogadorId: jogador.id,
+        nome: jogador.nome,
+        desenho: jogador.desenho,
+        cor: jogador.cor,
+        reacao: escolhida.id,
+        emoji: escolhida.emoji,
+        rotulo: escolhida.rotulo,
+        enviadaEm: instante,
+      };
+      sala.reacoes = reacoesVisiveis([...sala.reacoes, reacao], instante);
+      tocar(sala);
+      return { reacao };
+    },
+
     sairDaSala(sala, jogadorId) {
       const indice = sala.jogadores.findIndex((j) => j.id === jogadorId);
       if (indice === -1) return { fechou: false };
       const [saiu] = sala.jogadores.splice(indice, 1);
+      sala.reacoes = sala.reacoes.filter((reacao) => reacao.jogadorId !== jogadorId);
       if (sala.jogadores.length === 0) {
         salas.delete(sala.codigo);
         return { fechou: true, saiu };

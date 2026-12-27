@@ -38,7 +38,9 @@ assim o QR Code da sala aponta para um endereço que o celular alcança.
    carrinhos e o mesmo placar.
 4. Encostar em outro carrinho é só um empurrãozinho de borracha. Quem
    fica muito para trás ganha uma ajudinha discreta de velocidade até
-   alcançar o grupo.
+   alcançar o grupo. Para comemorar, os botões ❤️ 👏 🏁 👍 mandam uma
+   reação pronta para a família — uma a cada dois segundos por pessoa,
+   sem escrever nada: não há chat nem texto livre.
 5. No fim, **Correr de novo** volta todo mundo à sala de espera com o
    mesmo código. Quem criou a sala pode fechá-la a qualquer momento, e
    ela expira sozinha depois de 30 minutos sem uso.
@@ -53,6 +55,14 @@ ninguém entra. Também dá para **jogar sozinho**, para treinar.
   para onde quer virar.
 - **🐢 devagar**: botão opcional que deixa o carrinho mais lento na curva.
   Dá para segurar virar e devagar ao mesmo tempo, com dois dedos.
+- **❓ Como jogar**: três desenhos curtos na tela inicial — entrar na
+  sala, virar com os botões grandes e seguir o portão que brilha.
+- **🔊 som / ✨ movimento**: botões no topo para silenciar e para
+  reduzir o movimento. Os sons são gerados no aparelho, baixinhos —
+  motorzinho, estrela, portão, largada e comemoração, sem buzina.
+  Com movimento reduzido, os confetes não caem e nada balança; quem já
+  pediu isso no aparelho começa assim. As duas escolhas ficam só no
+  aparelho e nunca vão para o servidor.
 - **⏸ pausa**: no jogo sozinho, para e continua quando quiser; trocar de
   aplicativo pausa sozinho. Na corrida com a família não há pausa numa
   tela só.
@@ -72,8 +82,10 @@ npm test
 cliente/        telas, desenho da pista e controles (Canvas 2D)
 servidor/       arquivos do jogo, salas e WebSocket (sem dependências)
 compartilhado/  lógica pura (pista, movimento, corrida multiplayer,
-                salas e QR Code), a mesma no servidor e nos testes
-testes/         testes da lógica, das salas, do QR Code e do servidor,
+                salas, QR Code, reações e acabamento), a mesma no
+                servidor e nos testes
+testes/         testes da lógica, das salas, do QR Code, das reações
+                e do servidor,
                 incluindo duas janelas correndo a mesma corrida
 docs/           plano, segurança infantil e página para os responsáveis
 ```
@@ -81,7 +93,8 @@ docs/           plano, segurança infantil e página para os responsáveis
 O servidor é a autoridade da corrida multiplayer: ele move os
 carrinhos, valida portões e estrelas e mantém o placar, mandando a foto
 da corrida 15 vezes por segundo. O cliente só diz "esquerda", "direita"
-e "devagar" — nunca posição nem velocidade. Salas, jogadores e placares
+e "devagar" e um dos quatro ids de reação pronta — nunca posição,
+velocidade nem texto livre. Salas, jogadores e placares
 vivem só na memória e somem quando a sala fecha; não há banco de dados.
 
 ## Segurança infantil
@@ -93,18 +106,24 @@ nem contato com estranhos, não tem publicidade nem compras. Detalhes em
 
 ## Estado
 
-Etapas 1, 2 e 3 prontas: estrutura do projeto, pilotagem de um jogador
-completa e **salas e multiplayer** — criar sala com código e QR Code,
-entrar com código, escolha de carrinho e cor, sala de espera, largada
-com três luzes, sincronização pelo servidor com interpolação na tela,
-empurrãozinho entre carrinhos, ajudinha para quem ficou para trás,
-placar de todos, tela de fim e "Correr de novo", com testes incluindo
-duas conexões correndo a mesma corrida e vendo o mesmo placar. A próxima
-etapa do plano traz reações prontas e acabamento (sons, confetes,
-silenciar e reduzir movimento, telas de "Como jogar").
+Etapas 1, 2, 3 e 4 prontas: estrutura do projeto, pilotagem de um
+jogador completa, **salas e multiplayer** — criar sala com código e QR
+Code, entrar com código, escolha de carrinho e cor, sala de espera,
+largada com três luzes, sincronização pelo servidor com interpolação
+na tela, empurrãozinho entre carrinhos, ajudinha para quem ficou para
+trás, placar de todos, tela de fim e "Correr de novo" — e **reações
+prontas e acabamento**: botões ❤️ 👏 🏁 👍 com limite de frequência
+conferido pelo servidor, sons gerados no aparelho (motorzinho,
+estrela, portão, volta, grama, largada e fim), confetes e
+bandeirinhas na comemoração, botões de silenciar e de reduzir
+movimento e a tela "Como jogar" em três desenhos. Os testes incluem
+duas conexões correndo a mesma corrida, vendo o mesmo placar e
+trocando reações sem nenhum texto digitado. A próxima etapa do plano
+é a robustez (reconexão em 20 segundos e limites contra abuso).
 
 Limites honestos desta etapa: ainda não foi testado em aparelhos reais
-nem com a criança; se a conexão de um jogador cair no meio da corrida, o
+nem com a criança — os sons e os confetes foram conferidos pela lógica
+e pelos testes, não ouvidos nem vistos num celular de verdade; se a conexão de um jogador cair no meio da corrida, o
 carrinho dele segue reto sem comando e a reconexão com o mesmo código é
 a etapa de robustez do plano; o QR Code guarda o endereço pelo qual a
 página foi aberta, então para a família entrar de outro aparelho o jogo

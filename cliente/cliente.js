@@ -5,6 +5,11 @@ import {
 import { CORES, DESENHOS } from '/compartilhado/multiplayer.js';
 import { gerarQRCode } from '/compartilhado/qrcode.js';
 import { criarEntrada } from '/compartilhado/entrada.js';
+import {
+  alternarPreferencia, bandeirinhas, criarConfetes, frequenciaMotor,
+  normalizarPreferencias, notasDoSom, passoConfetes,
+} from '/compartilhado/acabamento.js';
+import { DURACAO_REACAO_MS, INTERVALO_MINIMO_REACAO_MS } from '/compartilhado/reacoes.js';
 
 const tela = document.getElementById('tela');
 const ctx = tela.getContext('2d');
@@ -24,6 +29,12 @@ const telaFimMulti = document.getElementById('tela-fim-multi');
 const erroInicio = document.getElementById('erro-inicio');
 const erroEspera = document.getElementById('erro-espera');
 const campoCodigo = document.getElementById('campo-codigo');
+const telaComoJogar = document.getElementById('tela-como-jogar');
+const barraReacoes = document.getElementById('reacoes');
+const reacoesFlutuantes = document.getElementById('reacoes-flutuantes');
+const botaoSom = document.getElementById('botao-som');
+const botaoMovimento = document.getElementById('botao-movimento');
+const bandeirinhasAviso = document.getElementById('bandeirinhas-aviso');
 
 const entrada = criarEntrada();
 let modo = 'inicio'; // 'inicio' | 'sozinho' | 'multi'
@@ -50,10 +61,217 @@ function mostrar(elemento, mostrarElemento) {
 }
 
 function mostrarSo(painel) {
-  for (const item of [telaInicio, telaEspera, telaFimMulti, aviso]) {
+  for (const item of [telaInicio, telaComoJogar, telaEspera, telaFimMulti, aviso]) {
     mostrar(item, item === painel);
   }
 }
+
+
+// ---------- preferências: som e movimento ----------
+// Só as duas escolhas ficam guardadas neste aparelho; nada vai para o
+// servidor. Quem já pediu movimento reduzido no aparelho começa assim.
+const CHAVE_PREFERENCIAS = 'volta-dos-carrinhos:preferencias';
+let preferencias = normalizarPreferencias(null, {
+  movimentoReduzidoDoAparelho: matchMedia('(prefers-reduced-motion: reduce)').matches,
+});
+try {
+  preferencias = normalizarPreferencias(
+    JSON.parse(localStorage.getItem(CHAVE_PREFERENCIAS) || 'null'),
+    { movimentoReduzidoDoAparelho: preferencias.movimentoReduzido },
+  );
+} catch { /* aparelho sem guardar: vale o padrão */ }
+
+function aplicarPreferencias() {
+  document.body.classList.toggle('movimento-reduzido', preferencias.movimentoReduzido);
+  botaoSom.textContent = preferencias.som ? '🔊 Som ligado' : '🔇 Som desligado';
+  botaoSom.setAttribute('aria-pressed', String(preferencias.som));
+  botaoMovimento.textContent = preferencias.movimentoReduzido
+    ? '🐢 Movimento reduzido'
+    : '✨ Movimento normal';
+  botaoMovimento.setAttribute('aria-pressed', String(preferencias.movimentoReduzido));
+  if (!preferencias.som) pararMotor();
+  if (preferencias.movimentoReduzido) confetes = [];
+  try {
+    localStorage.setItem(CHAVE_PREFERENCIAS, JSON.stringify(preferencias));
+  } catch { /* sem guardar, a escolha vale nesta visita */ }
+}
+botaoSom.addEventListener('click', () => {
+  preferencias = alternarPreferencia(preferencias, 'som');
+  aplicarPreferencias();
+  if (preferencias.som) tocarSom('reacao');
+  botaoSom.blur();
+});
+botaoMovimento.addEventListener('click', () => {
+  preferencias = alternarPreferencia(preferencias, 'movimentoReduzido');
+  aplicarPreferencias();
+  botaoMovimento.blur();
+});
+
+// ---------- sons gerados no aparelho, baixinhos ----------
+// Nenhum arquivo de som: notinhas suaves e um ronco grave de motorzinho,
+// sempre com volume baixo e sem buzina. O som só nasce depois de um
+// toque na tela, como os navegadores pedem.
+let audio = null;
+let motor = null;
+let ultimoSomGrama = 0;
+
+function garantirAudio() {
+  if (!preferencias.som) return null;
+  if (!audio) {
+    const Contexto = window.AudioContext || window.webkitAudioContext;
+    if (!Contexto) return null;
+    audio = new Contexto();
+  }
+  if (audio.state === 'suspended') audio.resume();
+  return audio;
+}
+document.addEventListener('pointerdown', () => garantirAudio());
+
+function tocarSom(nome) {
+  const contexto = garantirAudio();
+  const notas = notasDoSom(nome);
+  if (!contexto || !notas) return;
+  let quando = contexto.currentTime;
+  for (const [frequencia, duracao] of notas) {
+    const oscilador = contexto.createOscillator();
+    const volume = contexto.createGain();
+    oscilador.type = 'sine';
+    oscilador.frequency.value = frequencia;
+    volume.gain.setValueAtTime(0.0001, quando);
+    volume.gain.exponentialRampToValueAtTime(0.12, quando + 0.02);
+    volume.gain.exponentialRampToValueAtTime(0.0001, quando + duracao);
+    oscilador.connect(volume).connect(contexto.destination);
+    oscilador.start(quando);
+    oscilador.stop(quando + duracao + 0.02);
+    quando += duracao;
+  }
+}
+
+function atualizarMotor({ velocidade = 0, naGrama = false, devagar = false } = {}) {
+  const contexto = garantirAudio();
+  if (!contexto) return;
+  if (!motor) {
+    const oscilador = contexto.createOscillator();
+    const filtro = contexto.createBiquadFilter();
+    const volume = contexto.createGain();
+    oscilador.type = 'triangle';
+    filtro.type = 'lowpass';
+    filtro.frequency.value = 320;
+    volume.gain.value = 0.0001;
+    oscilador.connect(filtro).connect(volume).connect(contexto.destination);
+    oscilador.start();
+    motor = { oscilador, volume };
+  }
+  const agora = contexto.currentTime;
+  motor.oscilador.frequency.setTargetAtTime(
+    frequenciaMotor({ velocidade, naGrama, devagar }), agora, 0.08,
+  );
+  motor.volume.gain.setTargetAtTime(0.035, agora, 0.1);
+}
+
+function pararMotor() {
+  if (!motor || !audio) return;
+  motor.volume.gain.setTargetAtTime(0.0001, audio.currentTime, 0.05);
+}
+
+function somDaGrama() {
+  const agora = performance.now();
+  if (agora - ultimoSomGrama < 1500) return;
+  ultimoSomGrama = agora;
+  tocarSom('grama');
+}
+
+// ---------- confetes e bandeirinhas da comemoração ----------
+let confetes = [];
+let ultimoConfete = null;
+
+function comemorar() {
+  confetes = criarConfetes({
+    largura: MUNDO.largura,
+    altura: MUNDO.altura,
+    semente: Date.now() % 100000,
+    movimentoReduzido: preferencias.movimentoReduzido,
+  });
+  ultimoConfete = null;
+}
+
+function desenharComemoracao(agora) {
+  if (confetes.length > 0) {
+    const dt = ultimoConfete === null ? 1 / 60 : (agora - ultimoConfete) / 1000;
+    ultimoConfete = agora;
+    confetes = passoConfetes(confetes, dt, { largura: MUNDO.largura, altura: MUNDO.altura });
+    for (const confete of confetes) {
+      ctx.save();
+      ctx.translate(confete.x, confete.y);
+      ctx.rotate(confete.angulo);
+      ctx.fillStyle = confete.cor;
+      ctx.fillRect(-confete.largura / 2, -confete.altura / 2, confete.largura, confete.altura);
+      ctx.restore();
+    }
+  }
+  const celebrando = (modo === 'multi' && fotoSala?.fase === 'fim')
+    || (modo === 'sozinho' && estado.terminou);
+  if (celebrando) {
+    // Cordinha com bandeirinhas paradas no topo da pista.
+    ctx.strokeStyle = '#17324a88';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    bandeirinhas({ largura: MUNDO.largura }).forEach((bandeira, i) => {
+      if (i === 0) ctx.moveTo(bandeira.x, bandeira.y);
+      else ctx.lineTo(bandeira.x, bandeira.y);
+    });
+    ctx.stroke();
+    for (const bandeira of bandeirinhas({ largura: MUNDO.largura })) {
+      ctx.fillStyle = bandeira.cor;
+      ctx.beginPath();
+      ctx.moveTo(bandeira.x - 13, bandeira.y);
+      ctx.lineTo(bandeira.x + 13, bandeira.y);
+      ctx.lineTo(bandeira.x, bandeira.y + 30);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+}
+
+// ---------- reações prontas ----------
+const reacoesJaMostradas = new Set();
+let reacaoEmEsperaAte = 0;
+
+function mostrarReacoes(reacoes) {
+  for (const reacao of reacoes || []) {
+    const chave = `${fotoSala?.codigo || ''}:${reacao.id}`;
+    if (reacoesJaMostradas.has(chave)) continue;
+    reacoesJaMostradas.add(chave);
+    const bolha = document.createElement('div');
+    bolha.className = 'reacao-flutuante';
+    const desenho = DESENHOS.find((d) => d.id === reacao.desenho) || DESENHOS[0];
+    bolha.textContent = reacao.reacao === 'boa'
+      ? `${reacao.emoji} Boa! ${desenho.emoji} ${reacao.nome}`
+      : `${reacao.emoji} ${desenho.emoji} ${reacao.nome}`;
+    reacoesFlutuantes.appendChild(bolha);
+    while (reacoesFlutuantes.children.length > 4) {
+      reacoesFlutuantes.firstElementChild.remove();
+    }
+    setTimeout(() => bolha.remove(), DURACAO_REACAO_MS);
+    tocarSom('reacao');
+  }
+}
+
+function pintarBotoesReacao() {
+  const emEspera = performance.now() < reacaoEmEsperaAte;
+  barraReacoes.querySelectorAll('button').forEach((botao) => {
+    botao.disabled = emEspera;
+  });
+}
+barraReacoes.addEventListener('click', (evento) => {
+  const botao = evento.target.closest('button');
+  if (!botao || modo !== 'multi' || performance.now() < reacaoEmEsperaAte) return;
+  reacaoEmEsperaAte = performance.now() + INTERVALO_MINIMO_REACAO_MS;
+  pintarBotoesReacao();
+  setTimeout(pintarBotoesReacao, INTERVALO_MINIMO_REACAO_MS + 30);
+  enviar({ tipo: 'reacao', reacao: botao.dataset.reacao });
+  botao.blur();
+});
 
 // ---------- desenho da pista e dos carrinhos ----------
 
@@ -252,6 +470,7 @@ function desenhar(agora = performance.now()) {
     const restante = corrida?.tempoRestante ?? TEMPO_MAXIMO;
     barra.style.width = `${Math.max(0, (restante / TEMPO_MAXIMO) * 100)}%`;
     atualizarPlacarMulti(corrida);
+    desenharComemoracao(agora);
     return;
   }
   desenharPortoes(estado.proximoPortao, estado.carrinho, correndo && !estado.terminou);
@@ -267,6 +486,7 @@ function desenhar(agora = performance.now()) {
     }
     barra.style.width = `${Math.max(0, 100 - (estado.tempo / TEMPO_MAXIMO) * 100)}%`;
   }
+  desenharComemoracao(agora);
 }
 
 function atualizarPlacarMulti(corrida) {
@@ -304,6 +524,11 @@ function voltarParaInicio(mensagem = '') {
   barra.style.width = '100%';
   botaoPausa.disabled = true;
   mostrar(telaContagem, false);
+  mostrar(barraReacoes, false);
+  reacoesFlutuantes.innerHTML = '';
+  reacoesJaMostradas.clear();
+  confetes = [];
+  pararMotor();
   mostrarSo(telaInicio);
   erroInicio.textContent = mensagem;
   entrada.soltarTudo();
@@ -367,16 +592,42 @@ function atualizarFim() {
   mostrar(document.getElementById('esperando-correr-de-novo'), !fotoSala.souAnfitriao);
 }
 
+let euAnterior = null;
+let contagemAnterior = null;
+
 function tratarFotoSala(foto) {
   const faseAnterior = fotoSala?.fase;
   fotoSala = foto;
   modo = 'multi';
+  mostrar(barraReacoes, true);
+  mostrarReacoes(foto.reacoes);
+  const eu = foto.corrida?.jogadores.find((j) => j.id === foto.meuId);
+  if (foto.fase === 'contagem' && foto.contagem !== contagemAnterior) {
+    contagemAnterior = foto.contagem;
+    tocarSom('luz');
+  }
+  if (foto.fase === 'correndo' && faseAnterior === 'contagem') tocarSom('largada');
+  if (foto.fase === 'fim' && faseAnterior !== 'fim') {
+    tocarSom('fim');
+    comemorar();
+    pararMotor();
+  }
+  if (eu && euAnterior && foto.fase === 'correndo') {
+    if (eu.estrelasColetadas > euAnterior.estrelasColetadas) tocarSom('estrela');
+    else if (eu.voltasCompletas > euAnterior.voltasCompletas) tocarSom('volta');
+    else if (eu.proximoPortao !== euAnterior.proximoPortao) tocarSom('portao');
+    if (eu.naGrama && !euAnterior.naGrama) somDaGrama();
+  }
+  euAnterior = eu ? { ...eu } : null;
   botaoPausa.disabled = true; // corrida com a família não pausa numa tela só
   if (foto.corrida) {
     fotosCorrida.push({ recebidoEm: performance.now(), corrida: foto.corrida });
     if (fotosCorrida.length > 12) fotosCorrida.splice(0, fotosCorrida.length - 12);
   }
   if (foto.fase === 'espera') {
+    confetes = [];
+    euAnterior = null;
+    contagemAnterior = null;
     fotosCorrida = [];
     fichasMostradas = '';
     placarJogadores.innerHTML = '';
@@ -521,6 +772,12 @@ document.getElementById('botao-entrar-sala').addEventListener('click', () => {
 campoCodigo.addEventListener('input', () => {
   campoCodigo.value = campoCodigo.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
 });
+document.getElementById('botao-como-jogar').addEventListener('click', () => {
+  mostrarSo(telaComoJogar);
+});
+document.getElementById('botao-voltar-como-jogar').addEventListener('click', () => {
+  mostrarSo(telaInicio);
+});
 document.getElementById('botao-comecar-multi').addEventListener('click', () => {
   erroEspera.textContent = '';
   enviar({ tipo: 'comecar' });
@@ -546,6 +803,7 @@ if (codigoDaUrl) {
 
 document.getElementById('botao-sozinho').addEventListener('click', () => {
   modo = 'sozinho';
+  mostrar(barraReacoes, false);
   mostrarSo(aviso);
   avisoTexto.innerHTML = 'O carrinho anda sozinho.<br>Você só vira! ◀ ▶';
   botaoComecar.textContent = '▶ Começar';
@@ -553,6 +811,8 @@ document.getElementById('botao-sozinho').addEventListener('click', () => {
 
 botaoComecar.addEventListener('click', () => {
   estado = criarCorrida({ semente: Date.now() % 100000 });
+  confetes = [];
+  mostrar(bandeirinhasAviso, false);
   correndo = true;
   pausado = false;
   botaoPausa.disabled = false;
@@ -580,7 +840,19 @@ botaoPausa.addEventListener('click', () => { pausar(true); botaoPausa.blur(); })
 function quadro(agora) {
   if (modo === 'sozinho' && correndo && !pausado) {
     const dt = ultimoQuadro === null ? 1 / 60 : (agora - ultimoQuadro) / 1000;
+    const antes = {
+      estrelas: estado.estrelasColetadas,
+      voltas: estado.voltasCompletas,
+      portao: estado.proximoPortao,
+      naGrama: estado.carrinho.naGrama,
+    };
     passo(estado, entrada.estado(), dt);
+    if (!estado.terminou) {
+      if (estado.estrelasColetadas > antes.estrelas) tocarSom('estrela');
+      else if (estado.voltasCompletas > antes.voltas) tocarSom('volta');
+      else if (estado.proximoPortao !== antes.portao) tocarSom('portao');
+      if (estado.carrinho.naGrama && !antes.naGrama) somDaGrama();
+    }
     if (estado.terminou) {
       correndo = false;
       avisoTexto.innerHTML = estado.motivoFim === 'voltas'
@@ -588,6 +860,10 @@ function quadro(agora) {
         : `🎉 Fim da corrida!<br>${estado.voltasCompletas} volta(s) · ⭐ ${estado.estrelasColetadas} estrelas`;
       botaoComecar.textContent = '↻ Correr de novo';
       botaoPausa.disabled = true;
+      mostrar(bandeirinhasAviso, true);
+      tocarSom('fim');
+      comemorar();
+      pararMotor();
       entrada.soltarTudo();
       pintarBotoes();
       mostrar(aviso, true);
@@ -595,6 +871,15 @@ function quadro(agora) {
   }
   if (modo === 'multi' && performance.now() > luzVerdeAte && fotoSala?.fase === 'correndo') {
     mostrar(telaContagem, false);
+  }
+  // Motorzinho só enquanto o próprio carrinho está correndo.
+  if (modo === 'sozinho' && correndo && !pausado) {
+    atualizarMotor({ ...estado.carrinho, devagar: entrada.estado().devagar });
+  } else if (modo === 'multi' && fotoSala?.fase === 'correndo') {
+    const eu = fotoSala.corrida?.jogadores.find((j) => j.id === fotoSala.meuId);
+    if (eu) atualizarMotor({ ...eu, devagar: entrada.estado().devagar });
+  } else {
+    pararMotor();
   }
   ultimoQuadro = agora;
   desenhar(agora);
@@ -697,5 +982,6 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
+aplicarPreferencias();
 desenhar();
 requestAnimationFrame(quadro);

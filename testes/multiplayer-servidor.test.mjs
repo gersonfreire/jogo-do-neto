@@ -65,8 +65,13 @@ test('página inicial tem criar sala, entrar com código e jogar sozinho', async
   assert.match(texto, /Entrar com código/);
   assert.match(texto, /Jogar sozinho/);
   assert.match(texto, /qr-sala/);
+  assert.match(texto, /Como jogar/);
+  assert.match(texto, /data-reacao="coracao"/);
+  assert.match(texto, /botao-som/);
+  assert.match(texto, /botao-movimento/);
   for (const caminho of [
     '/compartilhado/multiplayer.js', '/compartilhado/salas.js', '/compartilhado/qrcode.js',
+    '/compartilhado/reacoes.js', '/compartilhado/acabamento.js',
   ]) {
     const arquivo = await fetch(`${base}${caminho}`);
     assert.equal(arquivo.status, 200, caminho);
@@ -150,6 +155,25 @@ test('duas janelas correm a mesma corrida vendo o mesmo placar', async () => {
       assert.ok(jogador.velocidade < 300, 'velocidade inventada não valeu');
       assert.equal(jogador.volta, 1);
     }
+
+    // Reação pronta: os dois veem, e o campo de texto inventado não vai junto.
+    ana.enviar({ tipo: 'reacao', reacao: 'coracao', texto: 'oi pessoal' });
+    const comCoracao = await beto.esperar(
+      (m) => m.tipo === 'estado' && m.reacoes?.length === 1, 'reação na outra tela',
+    );
+    assert.equal(comCoracao.reacoes[0].emoji, '❤️');
+    assert.equal(comCoracao.reacoes[0].nome, 'Carrinho Vermelho');
+    assert.equal('texto' in comCoracao.reacoes[0], false);
+
+    // Spam da mesma pessoa e texto livre são recusados; a reação do
+    // outro jogador entra — corrida completa sem texto digitado.
+    ana.enviar({ tipo: 'reacao', reacao: 'palmas' });
+    beto.enviar({ tipo: 'reacao', reacao: 'me chama no privado' });
+    beto.enviar({ tipo: 'reacao', reacao: 'boa' });
+    const comDuas = await ana.esperar(
+      (m) => m.tipo === 'estado' && m.reacoes?.length === 2, 'segunda reação válida',
+    );
+    assert.deepEqual(comDuas.reacoes.map((r) => r.reacao), ['coracao', 'boa']);
 
     // Anfitrião fecha a sala: os dois são avisados.
     ana.enviar({ tipo: 'fecharSala' });

@@ -128,3 +128,67 @@ canvas#tela {
 #botao-devagar span { font-size: 16px; }
 footer { font-size: 14px; }
 footer a { color: #0b5cad; }
+
+/* Etapa 4: preferências, como jogar, reações e comemoração. */
+#preferencias { display: flex; gap: 8px; justify-content: center; margin: 4px 0; flex-wrap: wrap; }
+#preferencias button {
+  min-height: 48px; padding: 8px 16px; font-size: 16px; font-weight: 700;
+  border: 0; border-radius: 999px; cursor: pointer;
+  background: #fff; color: #17324a; box-shadow: 0 3px 0 #0003;
+}
+#preferencias button[aria-pressed="false"] { opacity: 0.75; }
+.passos-como-jogar { display: flex; flex-direction: column; gap: 12px; max-width: 560px; }
+.passo {
+  background: #ffffff22; border-radius: 18px; padding: 10px 16px;
+}
+.passo p { margin: 2px 0; }
+.passo-desenho { font-size: clamp(36px, 9vw, 56px); line-height: 1.15; }
+.passo-desenho.virando { animation: virando 1.6s ease-in-out infinite alternate; }
+@keyframes virando {
+  from { transform: translateX(-14px) rotate(-4deg); }
+  to { transform: translateX(14px) rotate(4deg); }
+}
+.bandeirinhas { font-size: clamp(24px, 6vw, 38px); letter-spacing: 0.12em; margin: 0; }
+#reacoes {
+  display: flex; justify-content: center; gap: 10px; margin-top: 10px;
+}
+#reacoes button {
+  min-width: 72px; min-height: 64px; font-size: 34px;
+  border: 0; border-radius: 20px; cursor: pointer;
+  background: #fff; color: #17324a; box-shadow: 0 4px 0 #0003;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+}
+#reacoes button span { font-size: 15px; font-weight: 800; }
+#reacoes button:disabled { opacity: 0.45; cursor: default; }
+#reacoes button:active { transform: translateY(2px); }
+#reacoes-flutuantes {
+  position: absolute; right: 10px; bottom: 10px;
+  display: flex; flex-direction: column; align-items: flex-end; gap: 6px;
+  pointer-events: none; z-index: 3;
+}
+.reacao-flutuante {
+  background: #fffffff0; color: #17324a; border-radius: 999px;
+  padding: 6px 14px; font-size: clamp(17px, 4vw, 23px); font-weight: 800;
+  box-shadow: 0 3px 10px #0004;
+  animation: reacao-sobe 3.5s ease-out forwards;
+}
+@keyframes reacao-sobe {
+  0% { opacity: 0; transform: translateY(16px) scale(0.85); }
+  12% { opacity: 1; transform: translateY(0) scale(1.08); }
+  22% { transform: translateY(-4px) scale(1); }
+  80% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(-34px); }
+}
+/* Movimento reduzido: nada balança, sobe ou pisca; a reação só aparece
+   e some, e os confetes nem caem (a lógica nem os cria). */
+body.movimento-reduzido .passo-desenho.virando { animation: none; }
+body.movimento-reduzido .reacao-flutuante { animation: reacao-parada 3.5s ease-out forwards; }
+@keyframes reacao-parada {
+  0% { opacity: 0; }
+  10% { opacity: 1; }
+  85% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .passo-desenho.virando { animation: none; }
+}

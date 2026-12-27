@@ -17,11 +17,17 @@ computador, pelo navegador.
   alcançar o grupo, para a corrida continuar divertida até o fim. Isso é
   igual para qualquer jogador e serve para brincar junto, não para decidir
   o resultado.
+- A única "conversa" são quatro reações prontas (❤️ coração, 👏 palmas,
+  🏁 bandeirinha e 👍 "Boa!"), uma a cada dois segundos por pessoa.
+  Não dá para escrever nada.
+- Os sons são baixinhos e gerados no aparelho. No topo da tela dá para
+  silenciar e reduzir o movimento (sem confetes caindo nem balanço);
+  essas duas escolhas ficam só no aparelho.
 
 ## O que o jogo não faz
 
 - Não pede nome, conta, e-mail, foto nem qualquer dado da criança.
-- Não tem chat, voz nem contato com estranhos. A sala é privada: só entra
+- Não tem chat, texto livre, voz nem contato com estranhos. A sala é privada: só entra
   quem recebeu o código de 6 letras e números ou leu o QR Code. Não há
   lista de salas públicas nem busca de jogadores.
 - Não tem publicidade, compras, moedas nem recompensas pagas.

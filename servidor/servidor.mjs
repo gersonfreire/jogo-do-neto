@@ -127,6 +127,17 @@ export function criarServidor(opcoes = {}) {
         if (sessao.sala) gerenciador.registrarEntrada(sessao.sala, sessao.jogadorId, mensagem);
         break;
       }
+      case 'reacao': {
+        if (!sessao.sala) break;
+        // Só o id vai para a lógica; qualquer outro campo é ignorado.
+        // Reação recusada (id inventado ou rápida demais) não gera
+        // resposta: quem mandou já tem o botão em espera na tela.
+        const resultado = gerenciador.registrarReacao(
+          sessao.sala, sessao.jogadorId, mensagem.reacao,
+        );
+        if (!resultado.erro) difundirEstado(sessao.sala);
+        break;
+      }
       case 'sair': {
         sairDaSalaAtual(sessao);
         enviar(sessao, { tipo: 'saiu' });
