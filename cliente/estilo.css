@@ -192,3 +192,13 @@ body.movimento-reduzido .reacao-flutuante { animation: reacao-parada 3.5s ease-o
 @media (prefers-reduced-motion: reduce) {
   .passo-desenho.virando { animation: none; }
 }
+
+/* Etapa 5: aviso de reconexão, sem esconder a pista inteira. */
+#aviso-conexao {
+  position: absolute; left: 50%; top: 14px; transform: translateX(-50%);
+  max-width: min(92%, 560px); z-index: 4;
+  background: #17324ae6; color: #fff; border-radius: 999px;
+  padding: 10px 20px; font-size: clamp(16px, 4vw, 22px); font-weight: 800;
+  box-shadow: 0 4px 14px #0005; pointer-events: none;
+}
+.ficha-jogador.esperando { opacity: 0.65; }

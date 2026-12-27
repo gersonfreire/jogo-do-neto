@@ -43,9 +43,20 @@ consentimento específico de um responsável e revisão deste documento.
   placar e do limite das reações, e ignora qualquer outro campo que o
   cliente tente mandar.
 - Código de sala sem letras confusas e com tentativas limitadas (trava de
-  um minuto depois de erros seguidos), para impedir adivinhação.
+  um minuto depois de erros seguidos), para impedir adivinhação. A mesma
+  trava vale para tentativas de reconexão.
+- Reconexão depois de uma queda: a vaga fica guardada por 20 segundos e
+  só volta quem apresentar o código da sala junto com um token secreto
+  de 24 bytes, gerado pelo servidor e guardado só na aba do navegador
+  (`sessionStorage`). O token não é dado pessoal, nunca aparece para os
+  outros jogadores e some quando a sala fecha, quando a pessoa sai ou
+  quando o prazo acaba. Enquanto espera, o carrinho fica parado no
+  acostamento, sem coletar estrela, passar portão nem empurrar ninguém.
 - Mensagens do cliente têm tamanho e frequência limitados e são validadas
-  uma a uma; mensagem malformada é ignorada sem derrubar a sala.
+  uma a uma; mensagem malformada é ignorada sem derrubar a sala, e quadro
+  inválido fecha só aquela conexão (a vaga espera a reconexão). Há teto
+  de salas e de conexões ao mesmo tempo, e o servidor manda ping
+  periódico para perceber queda silenciosa de conexão.
 - Conexão sempre cifrada (HTTPS/WSS) quando publicado; cabeçalhos de
   segurança no servidor.
 - Registros do servidor mínimos, sem conteúdo de jogo e com retenção curta.

@@ -23,6 +23,10 @@ computador, pelo navegador.
 - Os sons são baixinhos e gerados no aparelho. No topo da tela dá para
   silenciar e reduzir o movimento (sem confetes caindo nem balanço);
   essas duas escolhas ficam só no aparelho.
+- Se a conexão cair no meio da corrida, o carrinho espera parado no
+  acostamento por até 20 segundos e a tela tenta voltar sozinha para a
+  mesma vaga. A corrida dos outros continua. Se não voltar no prazo, o
+  carrinho sai da corrida, sem punição para ninguém.
 
 ## O que o jogo não faz
 
@@ -38,7 +42,9 @@ Detalhes em [segurança infantil e privacidade](seguranca-infantil.md).
 
 ## Encerrar
 
-Fechar a aba encerra o jogo na hora. Quem criou a sala pode fechá-la a
+Tocar em **Sair da sala** encerra na hora. Fechar a aba ou perder a
+conexão guarda a vaga por 20 segundos, para dar tempo de voltar; depois
+disso o carrinho sai da sala. Quem criou a sala pode fechá-la a
 qualquer momento, e a sala expira sozinha depois de 30 minutos sem uso.
 Nada fica guardado depois disso: salas, carrinhos e placares vivem só na
 memória do servidor enquanto a sala existir.

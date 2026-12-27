@@ -5,9 +5,13 @@
 
 import {
   MAX_JOGADORES, MIN_JOGADORES, corLivre, criarCorridaMulti, desenhoValido,
-  fotoDaCorrida, nomeDoCarrinho, passoMulti,
+  estacionarNoAcostamento, fotoDaCorrida, nomeDoCarrinho, passoAcostamento,
+  passoMulti, removerJogadorDaCorrida, retomarDaEspera,
 } from './multiplayer.js';
 import { podeReagir, reacaoValida, reacoesVisiveis } from './reacoes.js';
+import { PRAZO_RECONEXAO_MS, segundosRestantes, tokenValido } from './reconexao.js';
+
+export { PRAZO_RECONEXAO_MS };
 
 // Sem letras e números confusos ao ler em voz alta (nada de O/0, I/1, L).
 export const ALFABETO_CODIGO = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -17,6 +21,9 @@ export const CONTAGEM_LARGADA_SEGUNDOS = 3; // três luzes
 // Tentativas de código erradas seguidas travam a entrada por um minuto.
 export const MAX_TENTATIVAS_CODIGO = 8;
 export const TRAVA_CODIGO_MS = 60 * 1000;
+// Teto de salas ao mesmo tempo: jogo de família não precisa de mais, e
+// o servidor não vira depósito de salas inventadas.
+export const MAX_SALAS = 200;
 
 export function gerarCodigo(aleatorio = Math.random) {
   let codigo = '';
@@ -38,9 +45,19 @@ export function codigoValido(texto) {
 
 let proximoId = 1;
 
+function gerarTokenSeguro() {
+  const bytes = new Uint8Array(24);
+  globalThis.crypto.getRandomValues(bytes);
+  return [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
 export function criarGerenciadorDeSalas({
   aleatorio = Math.random,
   agora = () => Date.now(),
+  gerarToken = gerarTokenSeguro,
+  prazoReconexaoMs = PRAZO_RECONEXAO_MS,
+  contagemLargadaSegundos = CONTAGEM_LARGADA_SEGUNDOS,
+  limiteSalas = MAX_SALAS,
 } = {}) {
   const salas = new Map(); // código -> sala
   const tentativas = new Map(); // origem -> { erros, travadoAte }
@@ -53,6 +70,16 @@ export function criarGerenciadorDeSalas({
     throw new Error('não foi possível gerar um código de sala');
   }
 
+  function tokenNovo() {
+    for (let tentativa = 0; tentativa < 100; tentativa++) {
+      const token = gerarToken();
+      const emUso = [...salas.values()]
+        .some((sala) => sala.jogadores.some((j) => j.tokenReconexao === token));
+      if (tokenValido(token) && !emUso) return token;
+    }
+    throw new Error('não foi possível gerar o token de reconexão');
+  }
+
   function novoJogador(sala, { desenho, cor } = {}) {
     const corFinal = corLivre(cor, sala.jogadores.map((j) => j.cor));
     const desenhoFinal = desenhoValido(desenho);
@@ -62,10 +89,94 @@ export function criarGerenciadorDeSalas({
       cor: corFinal,
       nome: nomeDoCarrinho(desenhoFinal, corFinal),
       conectado: true,
+      // Segredo só deste aparelho, para voltar à mesma vaga se a
+      // conexão cair. Nunca aparece na foto dos outros jogadores.
+      tokenReconexao: tokenNovo(),
+      desconectadoEm: null,
+      prazoReconexaoAte: null,
       entrada: { esquerda: false, direita: false, devagar: false },
       entradaEm: 0,
       ultimaReacaoEm: 0,
     };
+  }
+
+  function escolherAnfitriao(sala) {
+    // Prefere quem está conectado; se ninguém estiver, o primeiro da
+    // fila assume quando voltar (ou sai no prazo e o próximo assume).
+    const proximo = sala.jogadores.find((j) => j.conectado) || sala.jogadores[0];
+    sala.anfitriaoId = proximo ? proximo.id : null;
+  }
+
+  // Saída de vez: da sala e, se a corrida estiver andando, da corrida.
+  // No fim, o resultado continua mostrando quem correu.
+  function removerJogador(sala, jogadorId) {
+    const indice = sala.jogadores.findIndex((j) => j.id === jogadorId);
+    if (indice === -1) return { fechou: false };
+    const [saiu] = sala.jogadores.splice(indice, 1);
+    sala.reacoes = sala.reacoes.filter((reacao) => reacao.jogadorId !== jogadorId);
+    if (sala.corrida && (sala.fase === 'contagem' || sala.fase === 'correndo')) {
+      removerJogadorDaCorrida(sala.corrida, jogadorId);
+    }
+    if (sala.jogadores.length === 0) {
+      salas.delete(sala.codigo);
+      return { fechou: true, saiu };
+    }
+    if (sala.anfitriaoId === jogadorId) escolherAnfitriao(sala);
+    tocar(sala);
+    return { fechou: false, saiu };
+  }
+
+  function registrarErroDeCodigo(origem) {
+    const registro = tentativas.get(origem);
+    const erros = (registro?.erros || 0) + 1;
+    tentativas.set(origem, {
+      erros,
+      travadoAte: erros >= MAX_TENTATIVAS_CODIGO ? agora() + TRAVA_CODIGO_MS : 0,
+      ultimoErroEm: agora(),
+    });
+  }
+
+  function origemTravada(origem) {
+    const registro = tentativas.get(origem);
+    return Boolean(registro && registro.travadoAte > agora());
+  }
+
+  // Quem não voltou dentro do prazo sai da sala e da corrida, sem
+  // punição; a corrida dos outros continua. Devolve o que aconteceu
+  // para o servidor avisar quem ficou.
+  function processarReconexoesExpiradasDaSala(sala) {
+    const eventos = [];
+    for (const jogador of [...sala.jogadores]) {
+      if (jogador.conectado || jogador.prazoReconexaoAte === null) continue;
+      if (jogador.prazoReconexaoAte > agora()) continue;
+      const resultado = removerJogador(sala, jogador.id);
+      eventos.push({ sala, jogador, fechou: resultado.fechou });
+      if (resultado.fechou) break;
+    }
+    return eventos;
+  }
+
+  function processarReconexoesExpiradas() {
+    return [...salas.values()].flatMap(processarReconexoesExpiradasDaSala);
+  }
+
+  function processarPrazos() {
+    const desconectadosExpirados = processarReconexoesExpiradas();
+    const limite = agora() - EXPIRACAO_SALA_MS;
+    const salasExpiradas = [];
+    for (const sala of [...salas.values()]) {
+      if (sala.ultimoUso < limite && sala.fase !== 'correndo' && sala.fase !== 'contagem') {
+        salas.delete(sala.codigo);
+        salasExpiradas.push(sala);
+      }
+    }
+    // Registro de tentativas também expira: nada fica guardado à toa.
+    for (const [origem, registro] of tentativas) {
+      const travaVencida = registro.travadoAte && registro.travadoAte <= agora();
+      const erroVelho = agora() - (registro.ultimoErroEm || 0) > 10 * 60 * 1000;
+      if (travaVencida || erroVelho) tentativas.delete(origem);
+    }
+    return { desconectadosExpirados, salasExpiradas };
   }
 
   function tocar(sala) {
@@ -78,6 +189,9 @@ export function criarGerenciadorDeSalas({
       codigo: sala.codigo,
       fase: sala.fase, // 'espera' | 'contagem' | 'correndo' | 'fim'
       meuId: jogadorId,
+      // Só o dono recebe o próprio token, para guardar na aba e voltar
+      // à mesma vaga se a conexão cair.
+      meuToken: sala.jogadores.find((j) => j.id === jogadorId)?.tokenReconexao || null,
       anfitriaoId: sala.anfitriaoId,
       souAnfitriao: sala.anfitriaoId === jogadorId,
       contagem: sala.fase === 'contagem'
@@ -89,6 +203,10 @@ export function criarGerenciadorDeSalas({
         desenho: jogador.desenho,
         cor: jogador.cor,
         conectado: jogador.conectado,
+        esperandoReconexao: !jogador.conectado,
+        segundosParaVoltar: jogador.conectado
+          ? null
+          : segundosRestantes(jogador.prazoReconexaoAte, agora()),
         anfitriao: jogador.id === sala.anfitriaoId,
       })),
       corrida: sala.corrida ? fotoDaCorrida(sala.corrida) : null,
@@ -98,6 +216,9 @@ export function criarGerenciadorDeSalas({
 
   return {
     criarSala(escolha = {}) {
+      if (salas.size >= limiteSalas) {
+        return { erro: 'Muitas salas abertas agora. Tente de novo daqui a pouquinho.' };
+      }
       const sala = {
         codigo: codigoNovo(),
         fase: 'espera',
@@ -120,18 +241,13 @@ export function criarGerenciadorDeSalas({
     // origem identifica quem está tentando (endereço da conexão), para a
     // trava de tentativas; não é dado pessoal guardado — some com a trava.
     entrarNaSala(codigoTexto, escolha = {}, origem = 'desconhecida') {
-      const registro = tentativas.get(origem);
-      if (registro && registro.travadoAte > agora()) {
+      if (origemTravada(origem)) {
         return { erro: 'Muitas tentativas. Espere um pouquinho e tente de novo.' };
       }
       const codigo = normalizarCodigo(codigoTexto);
       const sala = codigoValido(codigo) ? salas.get(codigo) : null;
       if (!sala) {
-        const erros = (registro?.erros || 0) + 1;
-        tentativas.set(origem, {
-          erros,
-          travadoAte: erros >= MAX_TENTATIVAS_CODIGO ? agora() + TRAVA_CODIGO_MS : 0,
-        });
+        registrarErroDeCodigo(origem);
         return { erro: 'Não achei essa sala. Confira o código e tente de novo.' };
       }
       tentativas.delete(origem);
@@ -147,11 +263,59 @@ export function criarGerenciadorDeSalas({
       return { sala, jogador };
     },
 
+    // A conexão caiu (Wi-Fi, troca de rede, aba fechada sem sair): a
+    // vaga fica guardada pelo prazo de reconexão e, se a corrida estiver
+    // andando, o carrinho espera no acostamento. Nada de remover na hora.
+    desconectarJogador(sala, jogadorId) {
+      if (!sala || salas.get(sala.codigo) !== sala) return { desconectou: false };
+      const jogador = sala.jogadores.find((j) => j.id === jogadorId);
+      if (!jogador || !jogador.conectado) return { desconectou: false };
+      jogador.conectado = false;
+      jogador.desconectadoEm = agora();
+      jogador.prazoReconexaoAte = agora() + prazoReconexaoMs;
+      jogador.entrada = { esquerda: false, direita: false, devagar: false };
+      if (sala.corrida && (sala.fase === 'contagem' || sala.fase === 'correndo')) {
+        estacionarNoAcostamento(sala.corrida, jogadorId);
+      }
+      tocar(sala);
+      return { desconectou: true, jogador };
+    },
+
+    // Voltar à mesma vaga: código da sala + token secreto do aparelho.
+    // Vale em qualquer fase, inclusive no meio da corrida. Se a conexão
+    // antiga ainda estiver aberta (queda que o servidor não viu), a nova
+    // assume o lugar dela. Token errado conta para a trava de tentativas,
+    // igual a código errado.
+    reconectarNaSala(codigoTexto, token, origem = 'desconhecida') {
+      if (origemTravada(origem)) {
+        return { erro: 'Muitas tentativas. Espere um pouquinho e tente de novo.' };
+      }
+      processarReconexoesExpiradas();
+      const codigo = normalizarCodigo(codigoTexto);
+      const sala = codigoValido(codigo) ? salas.get(codigo) : null;
+      const jogador = sala && tokenValido(token)
+        ? sala.jogadores.find((j) => j.tokenReconexao === token)
+        : null;
+      if (!sala || !jogador) {
+        registrarErroDeCodigo(origem);
+        return { erro: 'Não consegui voltar para essa sala. Crie ou entre numa sala de novo.' };
+      }
+      tentativas.delete(origem);
+      const substituindo = jogador.conectado;
+      jogador.conectado = true;
+      jogador.desconectadoEm = null;
+      jogador.prazoReconexaoAte = null;
+      jogador.entrada = { esquerda: false, direita: false, devagar: false };
+      if (sala.corrida) retomarDaEspera(sala.corrida, jogador.id);
+      tocar(sala);
+      return { sala, jogador, substituindo };
+    },
+
     // Trocar de carrinho na sala de espera (cor repetida troca sozinha).
     trocarCarrinho(sala, jogadorId, escolha = {}) {
       if (sala.fase !== 'espera' && sala.fase !== 'fim') return { erro: 'A corrida já começou.' };
       const jogador = sala.jogadores.find((j) => j.id === jogadorId);
-      if (!jogador) return { erro: 'Jogador não está na sala.' };
+      if (!jogador || !jogador.conectado) return { erro: 'Jogador não está na sala.' };
       jogador.desenho = desenhoValido(escolha.desenho ?? jogador.desenho);
       jogador.cor = corLivre(
         escolha.cor ?? jogador.cor,
@@ -163,6 +327,8 @@ export function criarGerenciadorDeSalas({
     },
 
     comecarCorrida(sala, jogadorId) {
+      const quemPede = sala.jogadores.find((j) => j.id === jogadorId);
+      if (!quemPede?.conectado) return { erro: 'Jogador não está na sala.' };
       if (sala.anfitriaoId !== jogadorId) {
         return { erro: 'Só quem criou a sala pode começar a corrida.' };
       }
@@ -172,12 +338,19 @@ export function criarGerenciadorDeSalas({
       if (sala.jogadores.length < MIN_JOGADORES) {
         return { erro: 'Precisa de pelo menos 2 carrinhos para correr.' };
       }
+      const conectados = sala.jogadores.filter((j) => j.conectado).length;
+      if (conectados < MIN_JOGADORES) {
+        return { erro: 'Esperando um carrinho voltar para começar…' };
+      }
       sala.reacoes = [];
       sala.fase = 'contagem';
-      sala.contagemRestante = CONTAGEM_LARGADA_SEGUNDOS;
+      sala.contagemRestante = contagemLargadaSegundos;
       sala.corrida = criarCorridaMulti(sala.jogadores, { semente: sala.semente++ });
       for (const jogador of sala.jogadores) {
         jogador.entrada = { esquerda: false, direita: false, devagar: false };
+        // Quem está sem conexão larga já esperando no acostamento e
+        // pode voltar no meio da corrida, dentro do prazo.
+        if (!jogador.conectado) estacionarNoAcostamento(sala.corrida, jogador.id);
       }
       tocar(sala);
       return { sala };
@@ -185,6 +358,8 @@ export function criarGerenciadorDeSalas({
 
     // "Correr de novo": todos voltam à sala de espera, com o mesmo código.
     voltarParaEspera(sala, jogadorId) {
+      const quemPede = sala.jogadores.find((j) => j.id === jogadorId);
+      if (!quemPede?.conectado) return { erro: 'Jogador não está na sala.' };
       if (sala.anfitriaoId !== jogadorId) {
         return { erro: 'Só quem criou a sala pode chamar para correr de novo.' };
       }
@@ -200,7 +375,7 @@ export function criarGerenciadorDeSalas({
     // velocidade ou qualquer outro campo são simplesmente ignorados.
     registrarEntrada(sala, jogadorId, entrada) {
       const jogador = sala.jogadores.find((j) => j.id === jogadorId);
-      if (!jogador || !entrada || typeof entrada !== 'object') return false;
+      if (!jogador?.conectado || !entrada || typeof entrada !== 'object') return false;
       jogador.entrada = {
         esquerda: entrada.esquerda === true,
         direita: entrada.direita === true,
@@ -216,7 +391,7 @@ export function criarGerenciadorDeSalas({
     // cliente mandar além do id entra na reação que os outros veem.
     registrarReacao(sala, jogadorId, reacaoId) {
       const jogador = sala.jogadores.find((j) => j.id === jogadorId);
-      if (!jogador) return { erro: 'Jogador não está na sala.' };
+      if (!jogador?.conectado) return { erro: 'Jogador não está na sala.' };
       const escolhida = reacaoValida(reacaoId);
       if (!escolhida) return { erro: 'Reação não conhecida.' };
       const instante = agora();
@@ -240,23 +415,14 @@ export function criarGerenciadorDeSalas({
       return { reacao };
     },
 
+    // Sair de propósito é na hora, sem esperar reconexão.
     sairDaSala(sala, jogadorId) {
-      const indice = sala.jogadores.findIndex((j) => j.id === jogadorId);
-      if (indice === -1) return { fechou: false };
-      const [saiu] = sala.jogadores.splice(indice, 1);
-      sala.reacoes = sala.reacoes.filter((reacao) => reacao.jogadorId !== jogadorId);
-      if (sala.jogadores.length === 0) {
-        salas.delete(sala.codigo);
-        return { fechou: true, saiu };
-      }
-      // Se o anfitrião sair, o próximo da fila assume — a sala da família
-      // não cai porque uma aba fechou.
-      if (sala.anfitriaoId === jogadorId) sala.anfitriaoId = sala.jogadores[0].id;
-      tocar(sala);
-      return { fechou: false, saiu };
+      return removerJogador(sala, jogadorId);
     },
 
     fecharSala(sala, jogadorId) {
+      const quemPede = sala.jogadores.find((j) => j.id === jogadorId);
+      if (!quemPede?.conectado) return { erro: 'Jogador não está na sala.' };
       if (sala.anfitriaoId !== jogadorId) {
         return { erro: 'Só quem criou a sala pode fechá-la.' };
       }
@@ -267,7 +433,15 @@ export function criarGerenciadorDeSalas({
     // Avança o relógio da sala: contagem da largada e passos da corrida.
     // Devolve true se algo mudou e vale avisar os clientes.
     avancar(sala, dt) {
+      const expirados = processarReconexoesExpiradasDaSala(sala);
+      if (salas.get(sala.codigo) !== sala) return expirados.length > 0;
       if (sala.fase === 'contagem') {
+        // Quem caiu durante a contagem já manobra para o acostamento.
+        if (sala.corrida) {
+          for (const jogador of sala.corrida.jogadores) {
+            if (jogador.esperandoReconexao) passoAcostamento(jogador, dt);
+          }
+        }
         sala.contagemRestante -= dt;
         if (sala.contagemRestante <= 0) {
           sala.fase = 'correndo';
@@ -289,23 +463,15 @@ export function criarGerenciadorDeSalas({
         tocar(sala);
         return true;
       }
-      return false;
+      return expirados.length > 0;
     },
 
-    // Salas sem uso por 30 minutos expiram e somem da memória.
+    // Relógio dos prazos: reconexões vencidas saem da sala e salas sem
+    // uso por 30 minutos expiram. Devolve tudo para o servidor avisar.
+    processarPrazos,
+
     expirarSalas() {
-      const limite = agora() - EXPIRACAO_SALA_MS;
-      const expiradas = [];
-      for (const sala of salas.values()) {
-        if (sala.ultimoUso < limite && sala.fase !== 'correndo' && sala.fase !== 'contagem') {
-          salas.delete(sala.codigo);
-          expiradas.push(sala);
-        }
-      }
-      for (const [origem, registro] of tentativas) {
-        if (registro.travadoAte && registro.travadoAte <= agora()) tentativas.delete(origem);
-      }
-      return expiradas;
+      return processarPrazos().salasExpiradas;
     },
 
     salaPorCodigo(codigo) {

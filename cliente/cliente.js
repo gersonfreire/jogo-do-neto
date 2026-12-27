@@ -10,6 +10,10 @@ import {
   normalizarPreferencias, notasDoSom, passoConfetes,
 } from '/compartilhado/acabamento.js';
 import { DURACAO_REACAO_MS, INTERVALO_MINIMO_REACAO_MS } from '/compartilhado/reacoes.js';
+import {
+  PRAZO_RECONEXAO_MS, atrasoDaTentativa, deveContinuarTentando,
+  normalizarSessaoGuardada, segundosRestantes,
+} from '/compartilhado/reconexao.js';
 
 const tela = document.getElementById('tela');
 const ctx = tela.getContext('2d');
@@ -35,6 +39,7 @@ const reacoesFlutuantes = document.getElementById('reacoes-flutuantes');
 const botaoSom = document.getElementById('botao-som');
 const botaoMovimento = document.getElementById('botao-movimento');
 const bandeirinhasAviso = document.getElementById('bandeirinhas-aviso');
+const avisoConexao = document.getElementById('aviso-conexao');
 
 const entrada = criarEntrada();
 let modo = 'inicio'; // 'inicio' | 'sozinho' | 'multi'
@@ -55,6 +60,51 @@ let fotoSala = null;
 let fotosCorrida = []; // { recebidoEm, corrida } para interpolar
 let ultimaEntradaEnviada = '';
 let luzVerdeAte = 0;
+
+// Reconexão: código + token secreto ficam só nesta aba (sessionStorage),
+// para voltar à mesma vaga se o Wi-Fi cair ou a página recarregar.
+const CHAVE_SESSAO = 'volta-dos-carrinhos:sessao';
+let sessaoGuardada = null;
+try {
+  sessaoGuardada = normalizarSessaoGuardada(
+    JSON.parse(sessionStorage.getItem(CHAVE_SESSAO) || 'null'),
+  );
+} catch { sessaoGuardada = null; }
+let tentandoReconexao = false;
+let inicioReconexao = 0;
+let tentativaReconexao = 0;
+let temporizadorReconexao = null;
+let relogioReconexao = null;
+
+function guardarSessao(codigo, token) {
+  const sessao = normalizarSessaoGuardada({ codigo, token });
+  if (!sessao) return;
+  sessaoGuardada = sessao;
+  try { sessionStorage.setItem(CHAVE_SESSAO, JSON.stringify(sessao)); } catch { /* sem guardar */ }
+}
+
+function limparSessaoGuardada() {
+  sessaoGuardada = null;
+  try { sessionStorage.removeItem(CHAVE_SESSAO); } catch { /* sem guardar */ }
+}
+
+function cancelarReconexao() {
+  tentandoReconexao = false;
+  tentativaReconexao = 0;
+  if (temporizadorReconexao) clearTimeout(temporizadorReconexao);
+  if (relogioReconexao) clearInterval(relogioReconexao);
+  temporizadorReconexao = null;
+  relogioReconexao = null;
+  mostrar(avisoConexao, false);
+}
+
+function atualizarAvisoReconexao() {
+  const restantes = segundosRestantes(inicioReconexao + PRAZO_RECONEXAO_MS, Date.now());
+  avisoConexao.textContent = restantes > 0
+    ? `📶 A conexão caiu. Tentando voltar… (${restantes}s)`
+    : '📶 A conexão caiu. Tentando voltar…';
+  mostrar(avisoConexao, true);
+}
 
 function mostrar(elemento, mostrarElemento) {
   elemento.classList.toggle('escondido', !mostrarElemento);
@@ -371,7 +421,10 @@ function retanguloArredondado(x, y, largura, altura, raio) {
   ctx.fill();
 }
 
-function desenharCarrinho({ x, y, angulo, desenho = 'carro', cor = 'vermelho', eu = false }) {
+function desenharCarrinho({
+  x, y, angulo, desenho = 'carro', cor = 'vermelho', eu = false,
+  esperandoReconexao = false,
+}) {
   const cores = CORES.find((c) => c.id === cor) || CORES[0];
   ctx.save();
   ctx.translate(x, y);
@@ -413,6 +466,13 @@ function desenharCarrinho({ x, y, angulo, desenho = 'carro', cor = 'vermelho', e
   ctx.beginPath(); ctx.arc(31, -10, 4, 0, Math.PI * 2); ctx.fill();
   ctx.beginPath(); ctx.arc(31, 10, 4, 0, Math.PI * 2); ctx.fill();
   ctx.restore();
+  if (esperandoReconexao) {
+    // Esperando no acostamento: reloginho por cima do carrinho.
+    ctx.font = '30px serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('⏳', x, y - 52);
+  }
 }
 
 // Posições interpoladas entre as fotos do servidor, para o movimento
@@ -494,7 +554,8 @@ function atualizarPlacarMulti(corrida) {
   const fichas = corrida.jogadores.map((jogador) => {
     const desenho = DESENHOS.find((d) => d.id === jogador.desenho) || DESENHOS[0];
     const eu = jogador.id === fotoSala.meuId;
-    return `<span class="ficha-jogador${eu ? ' eu' : ''}">${desenho.emoji} ${jogador.nome} · volta ${jogador.volta}/${VOLTAS_PARA_VENCER} · ⭐ ${jogador.estrelasColetadas}</span>`;
+    const esperando = jogador.esperandoReconexao ? ' ⏳ esperando voltar' : '';
+    return `<span class="ficha-jogador${eu ? ' eu' : ''}${jogador.esperandoReconexao ? ' esperando' : ''}">${desenho.emoji} ${jogador.nome} · volta ${jogador.volta}/${VOLTAS_PARA_VENCER} · ⭐ ${jogador.estrelasColetadas}${esperando}</span>`;
   }).join('');
   if (fichas !== fichasMostradas) {
     fichasMostradas = fichas;
@@ -512,7 +573,9 @@ function atualizarPlacarMulti(corrida) {
 
 // ---------- telas e fluxo ----------
 
-function voltarParaInicio(mensagem = '') {
+function voltarParaInicio(mensagem = '', { limparSessao = true } = {}) {
+  cancelarReconexao();
+  if (limparSessao) limparSessaoGuardada();
   modo = 'inicio';
   correndo = false;
   fotoSala = null;
@@ -564,15 +627,19 @@ function atualizarEspera() {
     const marcas = [
       jogador.id === fotoSala.meuId ? '(você)' : '',
       jogador.anfitriao ? '🏠' : '',
+      jogador.esperandoReconexao ? '⏳ esperando voltar' : '',
     ].filter(Boolean).join(' ');
     return `<li>${desenho.emoji} ${jogador.nome} ${marcas}</li>`;
   }).join('');
   const botaoComecarMulti = document.getElementById('botao-comecar-multi');
   mostrar(botaoComecarMulti, fotoSala.souAnfitriao);
-  botaoComecarMulti.disabled = fotoSala.jogadores.length < 2;
+  const conectados = fotoSala.jogadores.filter((j) => j.conectado).length;
+  botaoComecarMulti.disabled = conectados < 2;
   botaoComecarMulti.textContent = fotoSala.jogadores.length < 2
     ? 'Esperando outro carrinho…'
-    : '🏁 Começar a corrida';
+    : conectados < 2
+      ? 'Esperando um carrinho voltar…'
+      : '🏁 Começar a corrida';
   mostrar(document.getElementById('esperando-anfitriao'), !fotoSala.souAnfitriao);
   mostrar(document.getElementById('botao-fechar-sala'), fotoSala.souAnfitriao);
 }
@@ -597,8 +664,16 @@ let contagemAnterior = null;
 
 function tratarFotoSala(foto) {
   const faseAnterior = fotoSala?.fase;
+  const voltou = tentandoReconexao;
   fotoSala = foto;
   modo = 'multi';
+  if (foto.meuToken) guardarSessao(foto.codigo, foto.meuToken);
+  if (voltou) {
+    cancelarReconexao();
+    ultimaEntradaEnviada = '';
+    entrada.soltarTudo();
+    pintarBotoes();
+  }
   mostrar(barraReacoes, true);
   mostrarReacoes(foto.reacoes);
   const eu = foto.corrida?.jogadores.find((j) => j.id === foto.meuId);
@@ -662,21 +737,15 @@ function tratarFotoSala(foto) {
 
 // ---------- conexão com o servidor ----------
 
-function conectar(acao) {
-  if (conexao && conexao.readyState === WebSocket.OPEN) {
-    acao();
-    return;
-  }
-  acaoAoConectar = acao;
-  if (conexao && conexao.readyState === WebSocket.CONNECTING) return;
+function abrirConexao(aoAbrir) {
   const protocolo = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  conexao = new WebSocket(`${protocolo}//${location.host}/ws`);
-  conexao.addEventListener('open', () => {
-    const pendente = acaoAoConectar;
-    acaoAoConectar = null;
-    pendente?.();
+  const socket = new WebSocket(`${protocolo}//${location.host}/ws`);
+  conexao = socket;
+  socket.addEventListener('open', () => {
+    if (conexao === socket) aoAbrir?.();
   });
-  conexao.addEventListener('message', (evento) => {
+  socket.addEventListener('message', (evento) => {
+    if (conexao !== socket) return; // conexão antiga substituída
     let mensagem;
     try {
       mensagem = JSON.parse(evento.data);
@@ -685,22 +754,118 @@ function conectar(acao) {
     }
     if (mensagem.tipo === 'estado') tratarFotoSala(mensagem);
     else if (mensagem.tipo === 'erro') {
-      if (modo === 'multi') erroEspera.textContent = mensagem.mensagem;
+      if (mensagem.codigoErro === 'reconexao') {
+        // Prazo acabou ou a sala não existe mais: volta ao início.
+        voltarParaInicio(mensagem.mensagem);
+      } else if (modo === 'multi') erroEspera.textContent = mensagem.mensagem;
       else erroInicio.textContent = mensagem.mensagem;
     } else if (mensagem.tipo === 'salaFechada') {
       voltarParaInicio(mensagem.motivo || 'A sala fechou.');
     } else if (mensagem.tipo === 'saiu') {
       voltarParaInicio();
+    } else if (mensagem.tipo === 'sessaoSubstituida') {
+      // O mesmo carrinho voltou em outra tela: esta aqui para por aqui,
+      // sem brigar pela vaga.
+      cancelarReconexao();
+      limparSessaoGuardada();
+      voltarParaInicio('O jogo continuou em outra tela. 🏁');
     }
   });
-  conexao.addEventListener('close', () => {
+  socket.addEventListener('close', () => {
+    if (conexao !== socket) return;
     conexao = null;
-    if (modo === 'multi') voltarParaInicio('A conexão caiu. Crie ou entre numa sala de novo.');
+    acaoAoConectar = null;
+    if ((modo === 'multi' || tentandoReconexao) && sessaoGuardada) {
+      comecarReconexao();
+    } else if (modo === 'multi') {
+      voltarParaInicio('A conexão caiu. Crie ou entre numa sala de novo.');
+    }
   });
-  conexao.addEventListener('error', () => {
-    if (modo !== 'multi') erroInicio.textContent = 'Não consegui falar com o servidor do jogo.';
+  socket.addEventListener('error', () => {
+    if (modo !== 'multi' && !tentandoReconexao) {
+      erroInicio.textContent = 'Não consegui falar com o servidor do jogo.';
+    }
+  });
+  return socket;
+}
+
+function conectar(acao) {
+  if (conexao && conexao.readyState === WebSocket.OPEN) {
+    acao();
+    return;
+  }
+  acaoAoConectar = acao;
+  if (conexao && conexao.readyState === WebSocket.CONNECTING) return;
+  abrirConexao(() => {
+    const pendente = acaoAoConectar;
+    acaoAoConectar = null;
+    pendente?.();
   });
 }
+
+// A conexão caiu no meio do jogo: o carrinho espera no acostamento e
+// esta tela tenta voltar sozinha, com o mesmo código e o token da aba,
+// por até 20 segundos. A corrida dos outros não para.
+function comecarReconexao() {
+  if (!sessaoGuardada) return;
+  if (!tentandoReconexao) {
+    tentandoReconexao = true;
+    inicioReconexao = Date.now();
+    tentativaReconexao = 0;
+    entrada.soltarTudo();
+    pintarBotoes();
+    pararMotor();
+    atualizarAvisoReconexao();
+    relogioReconexao = setInterval(atualizarAvisoReconexao, 500);
+  }
+  agendarTentativa();
+}
+
+function agendarTentativa() {
+  if (!tentandoReconexao) return;
+  if (!deveContinuarTentando(inicioReconexao, Date.now())) {
+    voltarParaInicio('Não consegui voltar desta vez. Crie ou entre numa sala de novo. 🏁');
+    return;
+  }
+  if (temporizadorReconexao) clearTimeout(temporizadorReconexao);
+  temporizadorReconexao = setTimeout(
+    tentarReconectar, atrasoDaTentativa(tentativaReconexao),
+  );
+}
+
+function tentarReconectar() {
+  if (!tentandoReconexao || !sessaoGuardada) return;
+  if (!deveContinuarTentando(inicioReconexao, Date.now())) {
+    voltarParaInicio('Não consegui voltar desta vez. Crie ou entre numa sala de novo. 🏁');
+    return;
+  }
+  tentativaReconexao += 1;
+  const enviarPedido = () => enviar({
+    tipo: 'reconectar',
+    codigo: sessaoGuardada.codigo,
+    token: sessaoGuardada.token,
+  });
+  if (conexao && conexao.readyState === WebSocket.OPEN) enviarPedido();
+  else if (!conexao || conexao.readyState !== WebSocket.CONNECTING) {
+    abrirConexao(enviarPedido);
+  }
+  // Se esta tentativa também cair, o fechamento agenda a próxima;
+  // este relógio cobre o caso de a conexão ficar pendurada.
+  agendarTentativa();
+}
+
+// Rede voltou ou a aba acordou: tenta na hora, sem esperar o relógio.
+window.addEventListener('online', () => {
+  if (tentandoReconexao) tentarReconectar();
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  if (tentandoReconexao) tentarReconectar();
+  else if (modo === 'multi' && sessaoGuardada
+    && (!conexao || conexao.readyState === WebSocket.CLOSED)) {
+    comecarReconexao();
+  }
+});
 
 function enviar(objeto) {
   if (conexao && conexao.readyState === WebSocket.OPEN) {
@@ -758,6 +923,8 @@ montarEscolha();
 
 document.getElementById('botao-criar-sala').addEventListener('click', () => {
   erroInicio.textContent = '';
+  cancelarReconexao();
+  limparSessaoGuardada();
   conectar(() => enviar({ tipo: 'criar', ...escolha }));
 });
 document.getElementById('botao-entrar-sala').addEventListener('click', () => {
@@ -767,6 +934,8 @@ document.getElementById('botao-entrar-sala').addEventListener('click', () => {
     return;
   }
   erroInicio.textContent = '';
+  cancelarReconexao();
+  limparSessaoGuardada();
   conectar(() => enviar({ tipo: 'entrar', codigo, ...escolha }));
 });
 campoCodigo.addEventListener('input', () => {
@@ -786,7 +955,15 @@ document.getElementById('botao-correr-de-novo').addEventListener('click', () => 
   enviar({ tipo: 'correrDeNovo' });
 });
 for (const id of ['botao-sair-espera', 'botao-sair-fim']) {
-  document.getElementById(id).addEventListener('click', () => enviar({ tipo: 'sair' }));
+  document.getElementById(id).addEventListener('click', () => {
+    if (conexao && conexao.readyState === WebSocket.OPEN && !tentandoReconexao) {
+      enviar({ tipo: 'sair' });
+    } else {
+      // Sem conexão, sair aqui encerra a espera nesta tela; a vaga no
+      // servidor some sozinha quando o prazo de reconexão acabar.
+      voltarParaInicio();
+    }
+  });
 }
 document.getElementById('botao-fechar-sala').addEventListener('click', () => {
   enviar({ tipo: 'fecharSala' });
@@ -797,6 +974,12 @@ document.getElementById('botao-fechar-sala').addEventListener('click', () => {
 const codigoDaUrl = new URLSearchParams(location.search).get('sala');
 if (codigoDaUrl) {
   campoCodigo.value = codigoDaUrl.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+}
+// Página recarregada no meio do jogo: volta sozinha para a mesma vaga.
+// Se o QR Code aponta para outra sala, respeita o código novo.
+if (sessaoGuardada
+  && (!codigoDaUrl || campoCodigo.value === sessaoGuardada.codigo)) {
+  comecarReconexao();
 }
 
 // ---------- corrida de um jogador (treino) ----------
@@ -875,7 +1058,7 @@ function quadro(agora) {
   // Motorzinho só enquanto o próprio carrinho está correndo.
   if (modo === 'sozinho' && correndo && !pausado) {
     atualizarMotor({ ...estado.carrinho, devagar: entrada.estado().devagar });
-  } else if (modo === 'multi' && fotoSala?.fase === 'correndo') {
+  } else if (modo === 'multi' && fotoSala?.fase === 'correndo' && !tentandoReconexao) {
     const eu = fotoSala.corrida?.jogadores.find((j) => j.id === fotoSala.meuId);
     if (eu) atualizarMotor({ ...eu, devagar: entrada.estado().devagar });
   } else {

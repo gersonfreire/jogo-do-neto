@@ -4,9 +4,10 @@
 // cliente só diz "esquerda", "direita" e "devagar".
 
 import {
-  LARGURA_PISTA, LINHA_CENTRAL, MAX_ESTRELAS, PORTÕES, TEMPO_MAXIMO,
-  VIDA_ESTRELA, VOLTAS_PARA_VENCER, criarAleatorio, limitarABorda,
-  moverCarrinho, novaEstrela, pontoMaisProximo,
+  LARGURA_PISTA, LINHA_CENTRAL, MARGEM_GRAMA, MAX_ESTRELAS, PORTÕES,
+  TEMPO_MAXIMO, VIDA_ESTRELA, VOLTAS_PARA_VENCER, criarAleatorio,
+  diferencaAngulo, limitarABorda, moverCarrinho, novaEstrela,
+  pontoMaisProximo,
 } from './jogo.js';
 
 export const MAX_JOGADORES = 4;
@@ -95,6 +96,8 @@ export function criarCorridaMulti(jogadores, { semente = 1 } = {}) {
       estrelasColetadas: 0,
       ajudinha: 1,
       chegouEm: null, // tempo em que completou as voltas
+      esperandoReconexao: false, // conexão caiu: carrinho no acostamento
+      alvoAcostamento: null,
     })),
     estrelas: [],
     proximaEstrelaEm: 1.5,
@@ -114,6 +117,7 @@ export function progressoDoJogador(jogador) {
 }
 
 function fatorAjudinha(estado, jogador) {
+  if (jogador.esperandoReconexao) return 1;
   const maior = Math.max(...estado.jogadores.map(progressoDoJogador));
   const atraso = maior - progressoDoJogador(jogador);
   if (atraso <= ATRASO_PARA_AJUDINHA) return 1;
@@ -127,6 +131,8 @@ function empurrarCarrinhos(estado, dt) {
   const jogadores = estado.jogadores;
   for (let i = 0; i < jogadores.length; i++) {
     for (let j = i + 1; j < jogadores.length; j++) {
+      // Quem espera no acostamento é fantasma: não empurra nem é empurrado.
+      if (jogadores[i].esperandoReconexao || jogadores[j].esperandoReconexao) continue;
       const a = jogadores[i].carrinho;
       const b = jogadores[j].carrinho;
       const dx = b.x - a.x;
@@ -145,6 +151,99 @@ function empurrarCarrinhos(estado, dt) {
       limitarABorda(b, dt);
     }
   }
+}
+
+// Sentido da pista no ponto mais próximo: procura um ponto à frente de
+// verdade, como a borda macia faz.
+function sentidoDaPista(perto) {
+  let seguinte = perto;
+  for (let avanco = 1; avanco <= LINHA_CENTRAL.length; avanco++) {
+    seguinte = LINHA_CENTRAL[(perto.indice + avanco) % LINHA_CENTRAL.length];
+    if (Math.hypot(seguinte.x - perto.x, seguinte.y - perto.y) > 24) break;
+  }
+  return Math.atan2(seguinte.y - perto.y, seguinte.x - perto.x);
+}
+
+// A conexão caiu: o carrinho sai da pista e espera no acostamento
+// (a graminha da borda), parado, sem coletar estrela nem passar portão,
+// até a pessoa voltar ou o prazo de reconexão acabar.
+export function estacionarNoAcostamento(estado, jogadorId) {
+  const jogador = estado?.jogadores.find((j) => j.id === jogadorId);
+  if (!jogador) return false;
+  const carro = jogador.carrinho;
+  const perto = pontoMaisProximo(carro.x, carro.y);
+  const sentido = sentidoDaPista(perto);
+  let dx = carro.x - perto.x;
+  let dy = carro.y - perto.y;
+  const distancia = Math.hypot(dx, dy);
+  if (distancia < 1) {
+    // Bem no meio da pista: acostamento do lado direito do sentido.
+    dx = Math.cos(sentido + Math.PI / 2);
+    dy = Math.sin(sentido + Math.PI / 2);
+  } else {
+    dx /= distancia;
+    dy /= distancia;
+  }
+  const afastamento = LARGURA_PISTA / 2 + MARGEM_GRAMA / 2;
+  jogador.alvoAcostamento = {
+    x: perto.x + dx * afastamento,
+    y: perto.y + dy * afastamento,
+    angulo: sentido,
+  };
+  jogador.esperandoReconexao = true;
+  return true;
+}
+
+// A pessoa voltou: o carrinho retoma de onde esperava, no acostamento,
+// e a criança vira de volta para a pista como depois de ir à grama.
+export function retomarDaEspera(estado, jogadorId) {
+  const jogador = estado?.jogadores.find((j) => j.id === jogadorId);
+  if (!jogador) return false;
+  jogador.esperandoReconexao = false;
+  jogador.alvoAcostamento = null;
+  jogador.carrinho.velocidade = 0;
+  return true;
+}
+
+// Quem saiu de vez (ou não voltou no prazo) sai da corrida; os outros
+// continuam correndo, mesmo que sobre um carrinho só.
+export function removerJogadorDaCorrida(estado, jogadorId) {
+  if (!estado) return false;
+  const indice = estado.jogadores.findIndex((j) => j.id === jogadorId);
+  if (indice === -1) return false;
+  estado.jogadores.splice(indice, 1);
+  return true;
+}
+
+const VELOCIDADE_ACOSTAMENTO = 110; // px/s, manobra devagarinho
+
+// Um passinho da manobra até o acostamento; parado ao chegar.
+export function passoAcostamento(jogador, dt) {
+  const passoSeguro = Number.isFinite(dt) ? Math.min(Math.max(dt, 0), 0.05) : 0;
+  const carro = jogador.carrinho;
+  const alvo = jogador.alvoAcostamento;
+  if (!alvo) {
+    carro.velocidade = 0;
+    return;
+  }
+  const dx = alvo.x - carro.x;
+  const dy = alvo.y - carro.y;
+  const distancia = Math.hypot(dx, dy);
+  const alcance = VELOCIDADE_ACOSTAMENTO * passoSeguro;
+  if (distancia <= Math.max(alcance, 1.5)) {
+    carro.x = alvo.x;
+    carro.y = alvo.y;
+    carro.velocidade = 0;
+  } else {
+    carro.x += (dx / distancia) * alcance;
+    carro.y += (dy / distancia) * alcance;
+    carro.velocidade = VELOCIDADE_ACOSTAMENTO;
+  }
+  // O focinho gira de leve para o sentido da pista, pronto para voltar.
+  const forca = 1 - Math.exp(-passoSeguro * 5);
+  carro.angulo += diferencaAngulo(alvo.angulo, carro.angulo) * forca;
+  carro.angulo = diferencaAngulo(carro.angulo, 0);
+  carro.naGrama = pontoMaisProximo(carro.x, carro.y).distancia > LARGURA_PISTA / 2;
 }
 
 function conferirPortao(estado, jogador) {
@@ -206,11 +305,17 @@ export function passoMulti(estado, entradas = {}, dt = 1 / 60) {
 
   for (const jogador of estado.jogadores) {
     jogador.ajudinha = fatorAjudinha(estado, jogador);
+    if (jogador.esperandoReconexao) {
+      passoAcostamento(jogador, passoSeguro);
+      continue;
+    }
     const entrada = entradas && typeof entradas === 'object' ? entradas[jogador.id] : null;
     moverCarrinho(jogador.carrinho, entrada || {}, passoSeguro, jogador.ajudinha);
   }
   empurrarCarrinhos(estado, passoSeguro);
-  for (const jogador of estado.jogadores) conferirPortao(estado, jogador);
+  for (const jogador of estado.jogadores) {
+    if (!jogador.esperandoReconexao) conferirPortao(estado, jogador);
+  }
 
   // Estrelas da pista, compartilhadas: quem passar por cima coleta.
   estado.proximaEstrelaEm -= passoSeguro;
@@ -221,6 +326,7 @@ export function passoMulti(estado, entradas = {}, dt = 1 / 60) {
   estado.estrelas = estado.estrelas.filter((estrela) => {
     estrela.idade += passoSeguro;
     for (const jogador of estado.jogadores) {
+      if (jogador.esperandoReconexao) continue;
       const carro = jogador.carrinho;
       if (Math.hypot(carro.x - estrela.x, carro.y - estrela.y) < 38) {
         jogador.estrelasColetadas += 1;
@@ -260,6 +366,7 @@ export function fotoDaCorrida(estado) {
       voltasCompletas: jogador.voltasCompletas,
       proximoPortao: jogador.proximoPortao,
       estrelasColetadas: jogador.estrelasColetadas,
+      esperandoReconexao: jogador.esperandoReconexao,
     })),
     estrelas: estado.estrelas.map((estrela) => ({
       x: Math.round(estrela.x * 10) / 10,

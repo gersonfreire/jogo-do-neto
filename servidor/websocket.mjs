@@ -33,10 +33,11 @@ function quadro(opcode, dados) {
 // Uma conexão aceita. aoReceberTexto(texto), aoFechar() são chamados pelo
 // servidor do jogo; enviar(texto) e fechar() são o caminho de volta.
 export class ConexaoWebSocket {
-  constructor(socket, { aoReceberTexto, aoFechar }) {
+  constructor(socket, { aoReceberTexto, aoFechar, aoAtividade }) {
     this.socket = socket;
     this.aoReceberTexto = aoReceberTexto;
     this.aoFechar = aoFechar;
+    this.aoAtividade = aoAtividade;
     this.buffer = Buffer.alloc(0);
     this.fragmentos = [];
     this.tamanhoFragmentos = 0;
@@ -48,15 +49,36 @@ export class ConexaoWebSocket {
 
   enviar(texto) {
     if (this.fechada || this.socket.destroyed) return false;
-    this.socket.write(quadro(0x1, Buffer.from(texto, 'utf8')));
-    return true;
+    try {
+      this.socket.write(quadro(0x1, Buffer.from(texto, 'utf8')));
+      return true;
+    } catch {
+      this.encerrar();
+      return false;
+    }
+  }
+
+  // Ping do servidor: o navegador responde pong sozinho. É assim que
+  // uma queda de Wi-Fi que não fecha a conexão é percebida em segundos,
+  // e o carrinho pode esperar no acostamento em vez de seguir reto.
+  ping() {
+    if (this.fechada || this.socket.destroyed) return false;
+    try {
+      this.socket.write(quadro(0x9, Buffer.alloc(0)));
+      return true;
+    } catch {
+      this.encerrar();
+      return false;
+    }
   }
 
   fechar(codigo = 1000) {
     if (this.fechada) return;
     const dados = Buffer.alloc(2);
     dados.writeUInt16BE(codigo, 0);
-    if (!this.socket.destroyed) this.socket.end(quadro(0x8, dados));
+    try {
+      if (!this.socket.destroyed) this.socket.end(quadro(0x8, dados));
+    } catch { /* socket já foi embora */ }
     this.encerrar();
   }
 
@@ -85,6 +107,7 @@ export class ConexaoWebSocket {
     const buffer = this.buffer;
     if (buffer.length < 2) return null;
     const final = (buffer[0] & 0x80) !== 0;
+    if (buffer[0] & 0x70) return 'invalido'; // bits reservados sem extensão
     const opcode = buffer[0] & 0x0f;
     const mascarado = (buffer[1] & 0x80) !== 0;
     let tamanho = buffer[1] & 0x7f;
@@ -115,6 +138,7 @@ export class ConexaoWebSocket {
   }
 
   tratarQuadro({ final, opcode, dados }) {
+    this.aoAtividade?.();
     if (opcode === 0x8) { // fechamento
       this.fechar(1000);
       return;
