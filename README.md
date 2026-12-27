@@ -24,6 +24,20 @@ família em outros aparelhos da mesma rede de casa, abra pelo endereço
 que o servidor mostra ao iniciar (`http://192.168.…:3000`, por exemplo):
 assim o QR Code da sala aponta para um endereço que o celular alcança.
 
+## Publicar para a família (link com HTTPS)
+
+Para jogar de qualquer lugar, o jogo vai para uma hospedagem pequena
+com domínio e HTTPS, e a família recebe um link só. O servidor já está
+pronto para isso — imagem no `Dockerfile`, verificação de saúde em
+`/saude`, redirecionamento para o endereço cifrado e configuração por
+variáveis de ambiente (`PORT`, `HOST`, `CONFIAR_PROXY`,
+`ENDERECO_PUBLICO`). O passo a passo, com os dois caminhos (plataforma
+de contêiner ou servidor próprio com Caddy) e a conferência de menos
+de um minuto, está em [`docs/publicacao.md`](docs/publicacao.md). Quem
+estiver longe entra pelo botão **📩 Compartilhar convite** da sala de
+espera, que manda o link com o código pelo compartilhamento do
+aparelho ou copia para colar na conversa da família.
+
 ## Como jogar com a família
 
 1. Uma pessoa toca em **Criar sala**, depois de escolher o carrinho
@@ -87,12 +101,14 @@ npm test
 cliente/        telas, desenho da pista e controles (Canvas 2D)
 servidor/       arquivos do jogo, salas e WebSocket (sem dependências)
 compartilhado/  lógica pura (pista, movimento, corrida multiplayer,
-                salas, QR Code, reações, acabamento e reconexão), a
+                salas, QR Code, reações, acabamento, reconexão e
+                convite), a
                 mesma no servidor e nos testes
 testes/         testes da lógica, das salas, do QR Code, das reações,
                 da reconexão e do servidor,
                 incluindo duas janelas correndo a mesma corrida
-docs/           plano, segurança infantil e página para os responsáveis
+docs/           plano, segurança infantil, página para os responsáveis
+                e guia de publicação
 ```
 
 O servidor é a autoridade da corrida multiplayer: ele move os
@@ -111,7 +127,7 @@ nem contato com estranhos, não tem publicidade nem compras. Detalhes em
 
 ## Estado
 
-Etapas 1, 2, 3, 4 e 5 prontas: estrutura do projeto, pilotagem de um
+Etapas 1, 2, 3, 4, 5 e 6 prontas: estrutura do projeto, pilotagem de um
 jogador completa, **salas e multiplayer** — criar sala com código e QR
 Code, entrar com código, escolha de carrinho e cor, sala de espera,
 largada com três luzes, sincronização pelo servidor com interpolação
@@ -127,22 +143,34 @@ reconexão em 20 segundos com o carrinho esperando no acostamento
 automática da tela com código + token secreto guardado só na aba,
 ping do servidor para perceber queda silenciosa, expiração de sala,
 trava contra adivinhação do código, teto de salas e conexões e
-mensagens inválidas descartadas sem derrubar a sala. Os testes incluem
+mensagens inválidas descartadas sem derrubar a sala — e **publicação**
+preparada: servidor pronto para hospedagem com HTTPS (configuração por
+ambiente, proxy confiável com origem real do visitante para a trava do
+código, redirecionamento para o endereço cifrado mantendo o código do
+link, HSTS, ETag, encerramento educado na troca de versão), imagem
+Docker sem privilégio com verificação de saúde, exemplo de Caddy para
+servidor próprio, guia de publicação com a conferência de menos de um
+minuto, instrução curta para o adulto na tela inicial e botão de
+compartilhar o convite na sala de espera. Os testes incluem
 duas conexões correndo a mesma corrida, vendo o mesmo placar,
 trocando reações sem nenhum texto digitado e uma conexão caindo no
 meio da corrida e voltando para a mesma vaga sem parar os outros.
-A próxima etapa do plano é a publicação (domínio e HTTPS).
+Com isso o plano do MVP está completo; o que vem depois é o uso real
+da família (e, na ordem do plano, modo cooperativo, novas pistas e
+carrinhos, corrida contra o relógio e PWA).
 
-Limites honestos desta etapa: ainda não foi testado em aparelhos reais
-nem com a criança — os sons e os confetes foram conferidos pela lógica
-e pelos testes, não ouvidos nem vistos num celular de verdade; a queda
-de conexão foi provada fechando a conexão nos testes, não desligando
-o Wi-Fi de um celular de verdade (a volta automática depende de o
-navegador perceber a queda e de a rede voltar dentro dos 20 segundos);
-o QR Code guarda o endereço pelo qual a
-página foi aberta, então para a família entrar de outro aparelho o jogo
-precisa ser aberto pelo endereço da rede de casa (ou pelo endereço
-publicado, na etapa de publicação).
+Limites honestos desta etapa: o jogo ainda não foi publicado de
+verdade — domínio, conta de hospedagem e pagamento são do mantenedor,
+e o guia em `docs/publicacao.md` deixa esse passo pronto para
+executar, com a conferência em aparelho fora da rede de casa. Também
+ainda não foi testado em aparelhos reais nem com a criança — os sons e
+os confetes foram conferidos pela lógica e pelos testes, não ouvidos
+nem vistos num celular de verdade; a queda de conexão foi provada
+fechando a conexão nos testes, não desligando o Wi-Fi de um celular de
+verdade (a volta automática depende de o navegador perceber a queda e
+de a rede voltar dentro dos 20 segundos); o QR Code e o convite
+guardam o endereço pelo qual a página foi aberta, então o link da
+família é o endereço publicado (ou o da rede de casa, jogando em casa).
 
 ## Licença
 

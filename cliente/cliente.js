@@ -14,6 +14,7 @@ import {
   PRAZO_RECONEXAO_MS, atrasoDaTentativa, deveContinuarTentando,
   normalizarSessaoGuardada, segundosRestantes,
 } from '/compartilhado/reconexao.js';
+import { codigoLimpo, enderecoDoConvite, textoDoConvite } from '/compartilhado/convite.js';
 
 const tela = document.getElementById('tela');
 const ctx = tela.getContext('2d');
@@ -600,7 +601,7 @@ function voltarParaInicio(mensagem = '', { limparSessao = true } = {}) {
 }
 
 function desenharQR(codigo) {
-  const endereco = `${location.origin}/?sala=${codigo}`;
+  const endereco = enderecoDoConvite(location.origin, codigo);
   const qr = gerarQRCode(endereco);
   const canvas = document.getElementById('qr-sala');
   const contexto = canvas.getContext('2d');
@@ -939,7 +940,7 @@ document.getElementById('botao-entrar-sala').addEventListener('click', () => {
   conectar(() => enviar({ tipo: 'entrar', codigo, ...escolha }));
 });
 campoCodigo.addEventListener('input', () => {
-  campoCodigo.value = campoCodigo.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+  campoCodigo.value = codigoLimpo(campoCodigo.value);
 });
 document.getElementById('botao-como-jogar').addEventListener('click', () => {
   mostrarSo(telaComoJogar);
@@ -969,11 +970,33 @@ document.getElementById('botao-fechar-sala').addEventListener('click', () => {
   enviar({ tipo: 'fecharSala' });
 });
 
+// Convite para quem está longe: o adulto escolhe para onde mandar (o
+// compartilhamento do aparelho) ou copia o link. O jogo em si não manda
+// nada para fora e não sabe para quem foi.
+document.getElementById('botao-convite').addEventListener('click', async () => {
+  if (!fotoSala?.codigo) return;
+  const avisoConvite = document.getElementById('aviso-convite');
+  const texto = textoDoConvite(location.origin, fotoSala.codigo);
+  try {
+    if (navigator.share) {
+      await navigator.share({ title: 'Volta dos Carrinhos', text: texto });
+      avisoConvite.textContent = 'Convite enviado! 🏁';
+    } else if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(texto);
+      avisoConvite.textContent = 'Link copiado! Cole na conversa da família. 📩';
+    } else {
+      avisoConvite.textContent = `Link da sala: ${enderecoDoConvite(location.origin, fotoSala.codigo)}`;
+    }
+  } catch {
+    // Compartilhamento cancelado pelo adulto: nada a fazer.
+  }
+});
+
 // Chegou pelo QR Code: o código já vem preenchido, é só escolher o
 // carrinho e tocar em entrar.
 const codigoDaUrl = new URLSearchParams(location.search).get('sala');
 if (codigoDaUrl) {
-  campoCodigo.value = codigoDaUrl.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+  campoCodigo.value = codigoLimpo(codigoDaUrl);
 }
 // Página recarregada no meio do jogo: volta sozinha para a mesma vaga.
 // Se o QR Code aponta para outra sala, respeita o código novo.

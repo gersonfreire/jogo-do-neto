@@ -57,8 +57,14 @@ consentimento específico de um responsável e revisão deste documento.
   inválido fecha só aquela conexão (a vaga espera a reconexão). Há teto
   de salas e de conexões ao mesmo tempo, e o servidor manda ping
   periódico para perceber queda silenciosa de conexão.
-- Conexão sempre cifrada (HTTPS/WSS) quando publicado; cabeçalhos de
-  segurança no servidor.
+- Conexão sempre cifrada (HTTPS/WSS) quando publicado: o endereço sem
+  o "s" redireciona para o cifrado, a página manda HSTS e os demais
+  cabeçalhos de segurança, e a trava de tentativas do código enxerga o
+  endereço real de cada visitante atrás do proxy da hospedagem (sem
+  isso, um visitante abusando travaria a família inteira). O convite
+  compartilhado pelo adulto carrega só o código da sala, que expira com
+  ela; para onde o adulto manda o link é escolha dele, fora do jogo,
+  que não registra nem sabe.
 - Registros do servidor mínimos, sem conteúdo de jogo e com retenção curta.
 - Sons baixos e gerados no aparelho, sem buzina estridente e sem piscadas
   rápidas de tela; botões de silenciar e de reduzir movimento no topo da

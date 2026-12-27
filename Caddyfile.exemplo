@@ -1,0 +1,12 @@
+# Exemplo para servidor próprio (VPS): o Caddy pede e renova o
+# certificado HTTPS sozinho e repassa para o jogo, incluindo o
+# WebSocket da corrida. Troque o endereço pelo domínio da família e
+# aponte o DNS (registro A) para o servidor antes de subir.
+#
+# Uso: caddy run --config Caddyfile.exemplo
+# (com o jogo rodando em 127.0.0.1:3000 e CONFIAR_PROXY=1)
+
+carrinhos.exemplo.com {
+	reverse_proxy 127.0.0.1:3000
+	encode gzip
+}

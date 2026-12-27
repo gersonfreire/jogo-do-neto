@@ -4,6 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
   <title>Volta dos Carrinhos</title>
+  <meta name="description" content="Jogo de pilotagem para criança jogar com a família pelo navegador: sala privada com código, sem conta, sem chat e sem compras.">
+  <meta name="theme-color" content="#17324a">
   <link rel="stylesheet" href="/cliente/estilo.css">
 </head>
 <body>
@@ -25,6 +27,7 @@
 
       <div id="tela-inicio" class="painel">
         <p class="painel-titulo">Jogar com a família 🚗💨</p>
+        <p class="dica">Para o adulto: toque em <strong>Criar sala</strong> e mostre o QR Code ou mande o link do convite. Em menos de um minuto todo mundo está na pista.</p>
         <p>Escolha seu carrinho:</p>
         <div id="escolha-desenho" class="escolha" role="group" aria-label="Desenho do carrinho"></div>
         <div id="escolha-cor" class="escolha" role="group" aria-label="Cor do carrinho"></div>
@@ -65,7 +68,9 @@
         <p>Código da sala:</p>
         <p id="codigo-sala" aria-label="Código da sala"></p>
         <canvas id="qr-sala" width="220" height="220" aria-label="QR Code para entrar na sala"></canvas>
-        <p class="dica">Quem estiver do lado pode ler o QR Code com a câmera.</p>
+        <p class="dica">Quem estiver do lado pode ler o QR Code com a câmera. Quem estiver longe recebe o link do convite:</p>
+        <button id="botao-convite" class="botao-menor" type="button">📩 Compartilhar convite</button>
+        <p id="aviso-convite" class="dica" aria-live="polite"></p>
         <ul id="lista-jogadores"></ul>
         <button id="botao-comecar-multi" class="botao-grande" type="button">🏁 Começar a corrida</button>
         <p id="esperando-anfitriao" class="dica escondido">Esperando quem criou a sala começar…</p>

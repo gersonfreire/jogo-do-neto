@@ -40,6 +40,15 @@ computador, pelo navegador.
 
 Detalhes em [segurança infantil e privacidade](seguranca-infantil.md).
 
+## Entrar pelo link da família
+
+Quando o jogo está publicado, o adulto abre o link da família, toca em
+**Criar sala** e mostra o QR Code para quem está do lado — ou toca em
+**Compartilhar convite** e manda o link para quem está longe. Quem
+recebe abre o link, escolhe o carrinho e já entra na sala: o código vai
+no próprio link e expira junto com a sala. Sem o código ou o link,
+ninguém entra; não há lista de salas para estranhos encontrarem.
+
 ## Encerrar
 
 Tocar em **Sair da sala** encerra na hora. Fechar a aba ou perder a

@@ -5,12 +5,17 @@
 // estrelas e mantém o placar; o cliente só diz esquerda/direita/devagar.
 
 import { createServer } from 'node:http';
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { networkInterfaces } from 'node:os';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { criarGerenciadorDeSalas } from '../compartilhado/salas.js';
 import { aceitarWebSocket } from './websocket.mjs';
+import {
+  cabecalhosDeSeguranca, destinoRedirecionamentoHttps, lerConfiguracao,
+  origemDoPedido, pedidoVeioPorHttps,
+} from './configuracao.mjs';
 
 const RAIZ = fileURLToPath(new URL('..', import.meta.url));
 const TIPOS = {
@@ -37,6 +42,7 @@ export function criarServidor(opcoes = {}) {
     intervaloPingMs = INTERVALO_PING_MS,
     limiteSilencioMs = LIMITE_SILENCIO_MS,
     limiteConexoes = MAX_CONEXOES,
+    configuracao = lerConfiguracao(),
     ...opcoesSalas
   } = opcoes;
   const gerenciador = criarGerenciadorDeSalas(opcoesSalas);
@@ -219,44 +225,73 @@ export function criarServidor(opcoes = {}) {
   }
 
   const servidor = createServer(async (pedido, resposta) => {
+    const https = pedidoVeioPorHttps(pedido, configuracao.confiarProxy);
+    const seguranca = cabecalhosDeSeguranca({ https });
     let caminho;
     try {
       caminho = decodeURIComponent(new URL(pedido.url, 'http://localhost').pathname);
     } catch {
-      resposta.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' });
+      resposta.writeHead(400, { 'content-type': 'text/plain; charset=utf-8', ...seguranca });
       resposta.end('Pedido inválido');
       return;
     }
+    // Endereço sem o "s" vai para o cifrado (a verificação de saúde fica
+    // de fora: quem a chama é a hospedagem, por dentro).
+    if (caminho !== '/saude') {
+      const destino = destinoRedirecionamentoHttps(pedido, configuracao);
+      if (destino) {
+        resposta.writeHead(308, { location: destino, ...seguranca });
+        resposta.end();
+        return;
+      }
+    }
+    if (pedido.method !== 'GET' && pedido.method !== 'HEAD') {
+      resposta.writeHead(405, {
+        'content-type': 'text/plain; charset=utf-8', allow: 'GET, HEAD', ...seguranca,
+      });
+      resposta.end('Método não permitido');
+      return;
+    }
     if (caminho === '/saude') {
-      resposta.writeHead(200, { 'content-type': 'application/json' });
-      resposta.end(JSON.stringify({
+      const corpo = JSON.stringify({
         status: 'ok',
         jogo: 'volta-dos-carrinhos',
         salas: gerenciador.quantidadeDeSalas(),
-      }));
+      });
+      resposta.writeHead(200, {
+        'content-type': 'application/json', 'cache-control': 'no-store', ...seguranca,
+      });
+      resposta.end(pedido.method === 'HEAD' ? undefined : corpo);
       return;
     }
     const relativo = caminho === '/' ? 'cliente/index.html' : caminho.replace(/^\//, '');
     const seguro = normalize(relativo);
     if (seguro.startsWith('..') || !PASTAS_PUBLICAS.some((p) => seguro.startsWith(`${p}/`))) {
-      resposta.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+      resposta.writeHead(404, { 'content-type': 'text/plain; charset=utf-8', ...seguranca });
       resposta.end('Não encontrado');
       return;
     }
     try {
       const conteudo = await readFile(join(RAIZ, seguro));
+      // Sem nomes com versão nos arquivos, o navegador confere sempre
+      // (ETag) e só baixa de novo quando algo mudou: atualização do jogo
+      // chega na hora, sem custo de baixar tudo a cada visita.
+      const etag = `"${createHash('sha256').update(conteudo).digest('base64url')}"`;
+      if (pedido.headers['if-none-match'] === etag) {
+        resposta.writeHead(304, { etag, 'cache-control': 'no-cache', ...seguranca });
+        resposta.end();
+        return;
+      }
       resposta.writeHead(200, {
         'content-type': TIPOS[extname(seguro)] || 'application/octet-stream',
-        'x-content-type-options': 'nosniff',
-        'referrer-policy': 'no-referrer',
-        'x-frame-options': 'DENY',
-        'content-security-policy':
-          "default-src 'self'; script-src 'self'; style-src 'self'; "
-          + "img-src 'self' data:; connect-src 'self' ws: wss:; base-uri 'none'; form-action 'none'",
+        'content-length': conteudo.length,
+        'cache-control': 'no-cache',
+        etag,
+        ...seguranca,
       });
-      resposta.end(conteudo);
+      resposta.end(pedido.method === 'HEAD' ? undefined : conteudo);
     } catch {
-      resposta.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+      resposta.writeHead(404, { 'content-type': 'text/plain; charset=utf-8', ...seguranca });
       resposta.end('Não encontrado');
     }
   });
@@ -278,7 +313,7 @@ export function criarServidor(opcoes = {}) {
       conexao: null,
       sala: null,
       jogadorId: null,
-      origem: socket.remoteAddress || 'desconhecida',
+      origem: origemDoPedido(pedido, configuracao.confiarProxy),
       mensagens: [],
       ultimaAtividade: Date.now(),
       ultimoPing: 0,
@@ -345,17 +380,34 @@ export function criarServidor(opcoes = {}) {
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const porta = Number(process.env.PORT || 3000);
-  criarServidor().listen(porta, () => {
-    console.log(`Volta dos Carrinhos em http://localhost:${porta}`);
+  const configuracao = lerConfiguracao();
+  const servidor = criarServidor({ configuracao });
+  servidor.listen(configuracao.porta, configuracao.host, () => {
+    console.log(`Volta dos Carrinhos em http://localhost:${configuracao.porta}`);
+    if (configuracao.enderecoPublico) {
+      console.log(`Endereço da família: ${configuracao.enderecoPublico}`);
+    }
     // Endereços da rede de casa: abrir por um deles faz o QR Code da sala
     // apontar para um endereço que o celular da família alcança.
     for (const enderecos of Object.values(networkInterfaces())) {
       for (const endereco of enderecos || []) {
         if (endereco.family === 'IPv4' && !endereco.internal) {
-          console.log(`Na rede de casa: http://${endereco.address}:${porta}`);
+          console.log(`Na rede de casa: http://${endereco.address}:${configuracao.porta}`);
         }
       }
     }
   });
+  // A hospedagem troca a versão mandando SIGTERM: fecha sem cortar no
+  // meio de um pedido e sai. Salas em andamento terminam (vivem só na
+  // memória); por isso atualizar fora da hora da brincadeira.
+  let encerrando = false;
+  for (const sinal of ['SIGTERM', 'SIGINT']) {
+    process.on(sinal, () => {
+      if (encerrando) return;
+      encerrando = true;
+      console.log('Encerrando…');
+      servidor.close(() => process.exit(0));
+      setTimeout(() => process.exit(0), 5000).unref();
+    });
+  }
 }
